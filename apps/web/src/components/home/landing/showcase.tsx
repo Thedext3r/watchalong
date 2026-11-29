@@ -50,7 +50,7 @@ export function Showcase() {
       <motion.div
         aria-hidden
         style={{ opacity: glow }}
-        className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 mx-auto h-[70%] max-w-5xl rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,45,85,0.35),rgba(94,92,230,0.25)_45%,transparent_70%)] blur-3xl"
+        className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 mx-auto h-[70%] max-w-5xl rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,61,165,0.2),rgba(61,225,255,0.25)_45%,transparent_70%)] blur-3xl"
       />
       <motion.div
         style={{ rotateX, scale, y, transformOrigin: "50% 0%" }}

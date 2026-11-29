@@ -73,7 +73,7 @@ export function Lobby({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumb} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-60 blur-2xl" />
       ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,#5e5ce6_0%,transparent_45%),radial-gradient(circle_at_80%_70%,#ff375f_0%,transparent_45%),radial-gradient(circle_at_60%_10%,#ff9f0a_0%,transparent_35%)] opacity-70" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,#3de1ff_0%,transparent_45%),radial-gradient(circle_at_80%_70%,#ff3da5_0%,transparent_45%),radial-gradient(circle_at_60%_10%,#c6ff3d_0%,transparent_35%)] opacity-70" />
       )}
       <div className="absolute inset-0 bg-black/40" />
 

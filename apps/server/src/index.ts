@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseYouTubeId } from "@watchalong/shared";
+import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseMediaUrl } from "@watchalong/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { registerHandlers, type IO } from "./handlers.js";
@@ -7,7 +7,7 @@ import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
 import { RateLimiter, cleanText } from "./util.js";
-import { VideoError, fetchVideoInfo } from "./youtube.js";
+import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
 
 const PORT = Number(process.env.PORT) || 4000;
 /** Comma-separated list of allowed web origins, e.g. https://watchalong.vercel.app */
@@ -109,10 +109,10 @@ const http = createServer(async (req, res) => {
       }
       let scheduledVideo = null;
       if (videoUrl) {
-        const vid = parseYouTubeId(videoUrl);
-        if (!vid) return send(req, res, 400, { error: "That doesn't look like a YouTube link." });
+        const ref = parseMediaUrl(videoUrl);
+        if (!ref) return send(req, res, 400, { error: BAD_LINK });
         try {
-          scheduledVideo = await fetchVideoInfo(vid);
+          scheduledVideo = await fetchMediaInfo(ref);
         } catch (e) {
           if (e instanceof VideoError) return send(req, res, 400, { error: e.message });
           throw e;
@@ -156,7 +156,7 @@ const stop = registerHandlers(io, rooms);
 await rooms.hydrate();
 http.listen(PORT, () => {
   console.log(
-    `Couch server listening on :${PORT} (origins: ${ORIGINS.join(", ")}; scheduled parties ${
+    `Syncd server listening on :${PORT} (origins: ${ORIGINS.join(", ")}; scheduled parties ${
       store.durable ? "saved to Upstash" : "kept in memory only"
     })`,
   );

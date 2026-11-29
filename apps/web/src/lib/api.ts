@@ -11,7 +11,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Can't reach the Couch server. It may be waking up, so try again in a few seconds.", 0);
+    throw new ApiError("Can't reach the Syncd server. It may be waking up, so try again in a few seconds.", 0);
   }
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new ApiError(body.error || `Request failed (${res.status})`, res.status);

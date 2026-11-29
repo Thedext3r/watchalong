@@ -4,7 +4,7 @@ import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } f
 import { useRef } from "react";
 
 const TEXT =
-  "Couch turns any YouTube video or live stream into a shared moment. One link, and everyone is in. Same frame, same second. Talk over it, react to it, and decide together what plays next.";
+  "Syncd turns any YouTube video or live stream into a shared moment. One link, and everyone is in. Same frame, same second. Talk over it, react to it, and decide together what plays next.";
 
 function Word({ word, progress, range }: { word: string; progress: MotionValue<number>; range: [number, number] }) {
   const opacity = useTransform(progress, range, [0.14, 1]);

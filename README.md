@@ -1,4 +1,4 @@
-# Couch
+# Syncd
 
 A free watch-party platform for YouTube videos and live streams: esports finals, premieres, launch events, music drops and more. Create a room, share the link, and everyone sees the same moment, with a shared queue, voice and live chat, and reactions. It's free and needs no sign-up.
 

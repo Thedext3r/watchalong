@@ -11,7 +11,7 @@ export function FinalCta() {
   const reduce = useReducedMotion();
   const x = useMotionValue(50);
   const y = useMotionValue(50);
-  const bg = useMotionTemplate`radial-gradient(600px circle at ${x}% ${y}%, rgba(255,45,85,0.22), rgba(94,92,230,0.12) 40%, transparent 70%)`;
+  const bg = useMotionTemplate`radial-gradient(600px circle at ${x}% ${y}%, rgba(255,61,165,0.22), rgba(61,225,255,0.12) 40%, transparent 70%)`;
   return (
     <section className="px-5 pb-28">
       <div
@@ -33,14 +33,14 @@ export function FinalCta() {
         >
           Your crew.
           <br />
-          <span className="bg-gradient-to-r from-[#ff6a3d] via-[#ff2d55] to-[#bf5af2] bg-clip-text text-transparent">One couch.</span>
+          <span className="bg-gradient-to-r from-brand-pink via-[#9b5cff] to-[#18a8c9] dark:via-brand-cyan dark:to-brand-lime bg-clip-text text-transparent">One couch.</span>
         </motion.h2>
         <p className="relative mx-auto mt-6 max-w-md text-lg text-muted-foreground">
           Start a party in seconds, send the link, and watch together from anywhere.
         </p>
         <div className="relative mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6">
           <CreateRoomDialog>
-            <Button size="xl" className="shadow-[0_8px_30px_rgba(0,113,227,0.35)]">
+            <Button size="xl" className="shadow-[0_8px_30px_rgba(198,255,61,0.35)]">
               Start a Watch Party
             </Button>
           </CreateRoomDialog>

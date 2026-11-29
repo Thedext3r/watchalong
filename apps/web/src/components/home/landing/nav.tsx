@@ -45,7 +45,7 @@ export function Nav() {
       <motion.div
         aria-hidden
         style={{ scaleX: progress }}
-        className="absolute inset-x-0 -bottom-px h-[2px] origin-left bg-gradient-to-r from-[#ff6a3d] via-[#ff2d55] to-[#bf5af2]"
+        className="absolute inset-x-0 -bottom-px h-[2px] origin-left bg-gradient-to-r from-brand-pink via-brand-cyan to-brand-lime"
       />
     </header>
   );

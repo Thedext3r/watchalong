@@ -1,6 +1,6 @@
-# Deploying Couch
+# Deploying Syncd
 
-How to put Couch online on your own accounts: the website on **Vercel** and the room server on **Render**, both on free plans. Takes about 20 minutes and costs $0.
+How to put Syncd online on your own accounts: the website on **Vercel** and the room server on **Render**, both on free plans. Takes about 20 minutes and costs $0.
 
 ## How the pieces fit
 
@@ -49,7 +49,7 @@ A failing check saying **"Vercel: Authorization required to deploy"** is fine to
 
 When it finishes, note your site address (it ends in `.vercel.app`). You'll need it in step 3.
 
-The site will open but show **"Can't reach the Couch server"**. That's expected until step 4.
+The site will open but show **"Can't reach the Syncd server"**. That's expected until step 4.
 
 ---
 
@@ -145,7 +145,7 @@ The free server forgets everything when it sleeps or redeploys. Live rooms don't
 **The site shows a 404 or a list of files**
 Vercel is serving the repo as plain files. Make sure `vercel.json` is gone from the repo root (merging PR #2 removes it) and that **Root Directory** is `apps/web` with no overrides. Then redeploy.
 
-**"Can't reach the Couch server" after step 4**
+**"Can't reach the Syncd server" after step 4**
 - Wait a minute. The free server may be waking up, and the page retries on its own.
 - Check `NEXT_PUBLIC_SERVER_URL` in Vercel: it starts with `https://`, ends in `.onrender.com`, and has no slash or space at the end.
 - Make sure you redeployed after saving the variable.

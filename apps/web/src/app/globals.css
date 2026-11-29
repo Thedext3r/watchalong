@@ -22,6 +22,12 @@
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --font-heading: var(--font-display);
+
+  /* Syncd brand palette (from the logo) */
+  --color-brand-lime: #c6ff3d;
+  --color-brand-pink: #ff3da5;
+  --color-brand-cyan: #3de1ff;
+  --color-brand-ink: #0e0b16;
 }
 
 @theme inline {
@@ -44,6 +50,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* Accent for text and links. Lime can't be read on white, so light mode uses brand pink. */
+  --color-link: var(--link);
 
   /* Apple-specific semantic colors */
   --color-fill: var(--fill);
@@ -80,8 +88,9 @@
   --card-foreground: #1d1d1f;
   --popover: rgb(255 255 255 / 0.92);
   --popover-foreground: #1d1d1f;
-  --primary: #0071e3;
-  --primary-foreground: #ffffff;
+  --primary: #c6ff3d;
+  --primary-foreground: #0e0b16;
+  --link: #d1127d;
   --secondary: #e8e8ed;
   --secondary-foreground: #1d1d1f;
   --muted: #e8e8ed;
@@ -91,7 +100,7 @@
   --destructive: #ff3b30;
   --border: rgb(0 0 0 / 0.08);
   --input: rgb(0 0 0 / 0.1);
-  --ring: rgb(0 113 227 / 0.45);
+  --ring: rgb(255 61 165 / 0.45);
 
   --fill: rgb(120 120 128 / 0.12);
   --fill-strong: rgb(120 120 128 / 0.2);
@@ -107,36 +116,38 @@
 }
 
 .dark {
+  /* Jet black, with frosted-glass surfaces on top */
   --background: #000000;
   --foreground: #f5f5f7;
-  --card: #1c1c1e;
+  --card: rgb(255 255 255 / 0.055);
   --card-foreground: #f5f5f7;
-  --popover: rgb(44 44 46 / 0.92);
+  --popover: rgb(24 24 26 / 0.78);
   --popover-foreground: #f5f5f7;
-  --primary: #0a84ff;
-  --primary-foreground: #ffffff;
-  --secondary: #2c2c2e;
+  --primary: #c6ff3d;
+  --primary-foreground: #0e0b16;
+  --link: #c6ff3d;
+  --secondary: #1c1c1e;
   --secondary-foreground: #f5f5f7;
-  --muted: #2c2c2e;
+  --muted: #1c1c1e;
   --muted-foreground: #98989d;
   --accent: rgb(255 255 255 / 0.08);
   --accent-foreground: #f5f5f7;
   --destructive: #ff453a;
   --border: rgb(255 255 255 / 0.1);
   --input: rgb(255 255 255 / 0.12);
-  --ring: rgb(10 132 255 / 0.5);
+  --ring: rgb(198 255 61 / 0.45);
 
   --fill: rgb(118 118 128 / 0.24);
   --fill-strong: rgb(118 118 128 / 0.36);
   --label-secondary: rgb(235 235 245 / 0.6);
   --label-tertiary: rgb(235 235 245 / 0.3);
   --separator: rgb(84 84 88 / 0.6);
-  --material: rgb(28 28 30 / 0.72);
-  --grouped: #1c1c1e;
+  --material: rgb(0 0 0 / 0.62);
+  --grouped: rgb(255 255 255 / 0.055);
   --system-green: #30d158;
   --system-red: #ff453a;
   --system-orange: #ff9f0a;
-  --bubble-other: #26252a;
+  --bubble-other: #1c1c1e;
 }
 
 @layer base {
@@ -168,7 +179,7 @@
 
 /* Dark glass used on top of video regardless of theme. */
 @utility glass-dark {
-  background-color: rgb(28 28 30 / 0.68);
+  background-color: rgb(14 14 16 / 0.62);
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
 }
@@ -233,4 +244,23 @@
   from { transform: translateX(0); }
   /* The track holds two copies of the items, so half its width is one seamless loop. */
   to { transform: translateX(-50%); }
+}
+
+/* Dark mode: card surfaces are frosted glass over the black page. */
+.dark .bg-card,
+.dark .bg-grouped {
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+/* Speaking indicator: three bars bouncing out of step. */
+@keyframes eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }

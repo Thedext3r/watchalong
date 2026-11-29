@@ -8,6 +8,7 @@ import { useNow } from "@/hooks/use-now";
 import { refreshPublicRooms, usePublicRooms } from "@/hooks/use-public-rooms";
 import { relativeStart, startLabel } from "@/lib/calendar";
 import { CalendarMenu } from "../room/calendar-menu";
+import { VideoThumb } from "../room/video-thumb";
 import { CreateRoomDialog } from "./create-room-dialog";
 
 const reveal = {
@@ -86,8 +87,7 @@ export function LiveRooms() {
                 <Link href={`/r/${r.id}`} className="group block outline-none">
                   <div className="relative aspect-video overflow-hidden rounded-2xl bg-fill shadow-apple transition-transform duration-500 ease-apple group-hover:scale-[1.03] group-focus-visible:ring-4 group-focus-visible:ring-ring/40">
                     {r.nowPlaying ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.nowPlaying.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
+                      <VideoThumb video={r.nowPlaying} />
                     ) : (
                       <div className="grid size-full place-items-center">
                         <Tv className="size-8 text-muted-foreground" />
@@ -146,10 +146,9 @@ export function LiveRooms() {
                 className="w-72 shrink-0 snap-start overflow-hidden rounded-[24px] bg-card shadow-apple ring-1 ring-black/5 sm:w-80 dark:ring-white/10"
               >
                 <Link href={`/r/${r.id}`} className="block">
-                  <div className="relative aspect-video bg-gradient-to-br from-[#5e5ce6] via-[#ff2d55] to-[#ff9f0a]">
+                  <div className="relative aspect-video bg-gradient-to-br from-brand-cyan via-brand-pink to-brand-lime">
                     {r.schedule?.video && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.schedule.video.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
+                      <VideoThumb video={r.schedule.video} />
                     )}
                     <span className="glass-dark absolute top-2.5 left-2.5 rounded-full px-2.5 py-1 font-mono text-xs font-semibold text-white tabular-nums">
                       {now ? relativeStart(r.schedule!.at, now) : startLabel(r.schedule!.at)}

@@ -42,34 +42,6 @@ function Parallax({
   );
 }
 
-function Bubble({ name, color, text, delay }: { name: string; color: string; text: string; delay: number }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.8, y: 20 }}
-      animate={{ opacity: 1, scale: 1, y: [0, -8, 0] }}
-      transition={{
-        opacity: { delay, duration: 0.6 },
-        scale: { delay, type: "spring", stiffness: 260, damping: 20 },
-        y: { delay: delay + 0.6, duration: 5 + delay, repeat: Infinity, ease: "easeInOut" },
-      }}
-      className="flex items-end gap-2"
-    >
-      <span
-        className="grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-white shadow-lg"
-        style={{ background: color }}
-      >
-        {name[0]}
-      </span>
-      <div className="glass rounded-[18px] rounded-bl-md bg-card/80 px-3.5 py-2 text-[14px] shadow-apple ring-1 ring-black/5 dark:ring-white/10">
-        <p className="text-[11px] font-semibold" style={{ color }}>
-          {name}
-        </p>
-        {text}
-      </div>
-    </motion.div>
-  );
-}
-
 function FloatingEmoji({ emoji, delay, className }: { emoji: string; delay: number; className: string }) {
   return (
     <motion.span
@@ -103,8 +75,6 @@ export function Hero() {
   const titleY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : -140]);
   const titleOpacity = useTransform(scrollYProgress, [0, 0.7], [1, 0]);
   const titleScale = useTransform(scrollYProgress, [0, 1], [1, reduce ? 1 : 0.92]);
-  const leftOut = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : -220]);
-  const rightOut = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 220]);
 
   useEffect(() => {
     if (reduce) return;
@@ -131,41 +101,21 @@ export function Hero() {
         className="pointer-events-none absolute inset-x-0 -top-20 -bottom-40 -z-10 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
       >
         <motion.div
-          className="absolute top-[-10%] left-[10%] size-[42rem] rounded-full bg-[#ff2d55]/25 blur-[120px] dark:bg-[#ff2d55]/30"
+          className="absolute top-[-10%] left-[10%] size-[34rem] rounded-full bg-brand-pink/12 blur-[140px] dark:bg-brand-pink/8"
           animate={reduce ? undefined : { x: [0, 80, -40, 0], y: [0, 40, 80, 0] }}
           transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute top-[5%] right-[5%] size-[36rem] rounded-full bg-[#5e5ce6]/25 blur-[120px] dark:bg-[#5e5ce6]/35"
+          className="absolute top-[5%] right-[5%] size-[36rem] rounded-full bg-brand-cyan/14 blur-[140px] dark:bg-brand-cyan/4"
           animate={reduce ? undefined : { x: [0, -60, 30, 0], y: [0, 60, -20, 0] }}
           transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute top-[35%] left-[35%] size-[28rem] rounded-full bg-[#ff9f0a]/20 blur-[120px]"
+          className="absolute top-[35%] left-[35%] size-[28rem] rounded-full bg-brand-lime/10 blur-[140px] dark:bg-brand-lime/5"
           animate={reduce ? undefined : { x: [0, 50, -50, 0], y: [0, -40, 30, 0] }}
           transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }}
         />
       </Parallax>
-
-      {/* Floating chat, left */}
-      <motion.div style={{ x: leftOut }} className="pointer-events-none absolute top-[26rem] left-[3%] hidden w-60 xl:block">
-        <Parallax mx={mx} my={my} depth={1.2} className="grid gap-5">
-          <Bubble name="Maya" color="#ff2d55" text="the clutch 😭😭" delay={0.9} />
-          <div className="ml-10">
-            <Bubble name="Leo" color="#0a84ff" text="W be legit" delay={1.4} />
-          </div>
-        </Parallax>
-      </motion.div>
-
-      {/* Floating chat, right */}
-      <motion.div style={{ x: rightOut }} className="pointer-events-none absolute top-[30rem] right-[3%] hidden w-60 xl:block">
-        <Parallax mx={mx} my={my} depth={1.6} className="grid gap-5">
-          <Bubble name="Sam" color="#30d158" text="who's in voice? 🎙️" delay={1.2} />
-          <div className="-ml-6">
-            <Bubble name="Ari" color="#ff9f0a" text="nice be goblin" delay={1.8} />
-          </div>
-        </Parallax>
-      </motion.div>
 
       {/* Floating reactions */}
       {!reduce && (
@@ -193,8 +143,8 @@ export function Hero() {
                 {liveCount} {liveCount === 1 ? "party" : "parties"} live now
                 {watching > 0 && <span className="text-muted-foreground"> · {watching} watching</span>}
               </span>
-              <span className="font-semibold text-primary">Join</span>
-              <ChevronRight className="-ml-1 size-3.5 text-primary transition-transform group-hover:translate-x-0.5" />
+              <span className="font-semibold text-link">Join</span>
+              <ChevronRight className="-ml-1 size-3.5 text-link transition-transform group-hover:translate-x-0.5" />
             </a>
           ) : (
             <CreateRoomDialog scheduled>
@@ -236,7 +186,7 @@ export function Hero() {
             <AnimatePresence mode="wait">
               <motion.span
                 key={USES[i]}
-                className="bg-gradient-to-r from-[#ff6a3d] via-[#ff2d55] to-[#bf5af2] bg-clip-text pb-[0.08em] text-transparent"
+                className="bg-gradient-to-r from-brand-pink via-[#9b5cff] to-[#18a8c9] dark:via-brand-cyan dark:to-brand-lime bg-clip-text pb-[0.08em] text-transparent"
                 initial={{ opacity: 0, y: "45%", filter: "blur(8px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 exit={{ opacity: 0, y: "-45%", filter: "blur(8px)" }}
@@ -254,7 +204,7 @@ export function Hero() {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.75, duration: 0.8 }}
         >
-          Turn any YouTube video or live stream into a watch party. Perfect sync, voice and chat, reactions, and a shared
+          Turn any YouTube video, or a live stream on YouTube, Twitch or Kick, into a watch party. Perfect sync, voice and chat, reactions, and a shared
           queue. Free, with nothing to install.
         </motion.p>
 
@@ -265,7 +215,7 @@ export function Hero() {
           transition={{ delay: 0.9, duration: 0.7 }}
         >
           <CreateRoomDialog>
-            <Button size="xl" className="shadow-[0_8px_30px_rgba(0,113,227,0.35)]">
+            <Button size="xl" className="shadow-[0_8px_30px_rgba(198,255,61,0.35)]">
               Start a Watch Party
             </Button>
           </CreateRoomDialog>

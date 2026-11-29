@@ -60,7 +60,7 @@ export function ShareDialog({
               <Button
                 size="lg"
                 variant="secondary"
-                onClick={() => navigator.share({ title: `Join ${roomName} on Couch`, url }).catch(() => {})}
+                onClick={() => navigator.share({ title: `Join ${roomName} on Syncd`, url }).catch(() => {})}
               >
                 <Share /> Share…
               </Button>

@@ -97,7 +97,7 @@ export function JoinCodeDialog({ children }: { children: React.ReactNode }) {
                   else if (e.key === "ArrowRight" && i < ROOM_CODE_LENGTH - 1) refs.current[i + 1]?.focus();
                 }}
                 className={cn(
-                  "size-12 rounded-xl border border-transparent bg-fill text-center font-mono text-2xl font-semibold uppercase outline-none transition-all duration-200 ease-apple focus:border-primary/60 focus:bg-card focus:ring-4 focus:ring-ring/25 sm:size-14",
+                  "size-12 rounded-xl border border-transparent bg-fill text-center font-mono text-2xl font-semibold uppercase outline-none transition-all duration-200 ease-apple focus:border-link/60 focus:bg-card focus:ring-4 focus:ring-ring/25 sm:size-14",
                   c && "bg-card ring-1 ring-border",
                 )}
               />
