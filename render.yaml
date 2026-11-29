@@ -5,7 +5,7 @@ services:
     name: couch-server
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build --workspace=@watchalong/server
+    buildCommand: npm ci --include=dev && npm run build --workspace=@watchalong/server
     startCommand: npm start --workspace=@watchalong/server
     healthCheckPath: /health
     envVars:
