@@ -5,6 +5,7 @@ import { ArrowUp, ChevronDown, Reply, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { clockTime } from "@/lib/format";
+import { activeTag, renderMentions, tags } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 import { MemberAvatar } from "./member-avatar";
 
@@ -65,6 +66,11 @@ export function ChatPanel({
   const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Caret position, so we know which @-tag is being typed. */
+  const [caret, setCaret] = useState(0);
+  const [tagIdx, setTagIdx] = useState(0);
+  /** "@" position whose picker the user dismissed with Escape. */
+  const [dismissedTag, setDismissedTag] = useState<number | null>(null);
 
   const startReply = (m: ChatMessage) => {
     setReplyTo(m);
@@ -94,6 +100,26 @@ export function ChatPanel({
 
   useEffect(() => () => onTyping(false), [onTyping]);
 
+  // Notify when someone tags you in a new message (not for history loaded on join).
+  const lastNotified = useRef<string | null>(null);
+  useEffect(() => {
+    const latest = messages[messages.length - 1];
+    if (!latest) return;
+    if (lastNotified.current === null) {
+      lastNotified.current = latest.id;
+      return;
+    }
+    const idx = messages.findIndex((m) => m.id === lastNotified.current);
+    const fresh = idx >= 0 ? messages.slice(idx + 1) : [latest];
+    lastNotified.current = latest.id;
+    for (const m of fresh) {
+      if (m.kind !== "chat" || m.deleted || m.memberId === selfId || !tags(m.text, selfName)) continue;
+      if (!atBottom || document.visibilityState !== "visible") {
+        toast(`${m.name} tagged you`, { description: m.text.length > 90 ? `${m.text.slice(0, 90)}…` : m.text });
+      }
+    }
+  }, [messages, selfId, selfName, atBottom]);
+
   const onScroll = () => {
     const el = listRef.current;
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
@@ -105,8 +131,10 @@ export function ChatPanel({
       { id: `local-${Date.now()}`, kind: "system", memberId: null, name: "", color: "", text: t, ts: Date.now() },
     ]);
 
-  const handleChange = (v: string) => {
+  const handleChange = (v: string, caretPos: number) => {
     setText(v);
+    setCaret(caretPos);
+    setTagIdx(0);
     const now = Date.now();
     if (v.trim() && now - lastTypingSent.current > 2500) {
       lastTypingSent.current = now;
@@ -181,7 +209,33 @@ export function ChatPanel({
 
   const showCommands = text.startsWith("/") && !text.includes(" ");
   const matching = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(text.toLowerCase()));
-  const mention = new RegExp(`(^|\\W)@?${selfName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\W|$)`, "i");
+  const memberNames = members.map((m) => m.name);
+
+  // @-tag picker
+  const tag = !showCommands ? activeTag(text, caret) : null;
+  const tagCandidates =
+    tag && tag.start !== dismissedTag
+      ? members
+          .filter((m) => m.id !== selfId && m.name.toLowerCase().startsWith(tag.query.toLowerCase()))
+          .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
+          .slice(0, 6)
+      : [];
+  const tagOpen = tagCandidates.length > 0;
+
+  const pickTag = (name: string) => {
+    if (!tag) return;
+    const before = text.slice(0, tag.start);
+    const after = text.slice(caret).replace(/^\S*/, "");
+    const inserted = `@${name} `;
+    const next = (before + inserted + after.replace(/^\s+/, "")).slice(0, LIMITS.chatMax);
+    const pos = Math.min(next.length, before.length + inserted.length);
+    setText(next);
+    setCaret(pos);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(pos, pos);
+    });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -242,7 +296,7 @@ export function ChatPanel({
               next.ts - m.ts < GROUP_WINDOW_MS &&
               next.ts - m.ts <= TIME_GAP_MS;
             const mine = m.memberId === selfId;
-            const mentioned = !mine && !m.deleted && (mention.test(m.text) || m.replyTo?.memberId === selfId);
+            const mentioned = !mine && !m.deleted && (tags(m.text, selfName) || m.replyTo?.memberId === selfId);
             const canDelete = !m.deleted && (mine || canModerate);
             const actions = !m.deleted && (
               <div
@@ -324,7 +378,7 @@ export function ChatPanel({
                             </span>
                           </button>
                         )}
-                        {m.text}
+                        {renderMentions(m.text, memberNames, selfName, mine)}
                       </div>
                     )}
                   </div>
@@ -404,6 +458,37 @@ export function ChatPanel({
             submit();
           }}
         >
+          {tagOpen && (
+            <div
+              role="listbox"
+              aria-label="Tag someone"
+              className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-2xl bg-popover p-1.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
+            >
+              <p className="px-3 pt-1 pb-1.5 text-[11px] font-semibold text-label-secondary">Tag someone</p>
+              {tagCandidates.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="option"
+                  aria-selected={i === tagIdx}
+                  onMouseEnter={() => setTagIdx(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickTag(m.name)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[14px]",
+                    i === tagIdx && "bg-primary text-primary-foreground",
+                  )}
+                >
+                  <MemberAvatar name={m.name} color={m.color} size="sm" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                  {!m.online && <span className="text-[11px] opacity-60">away</span>}
+                  {m.role !== "viewer" && (
+                    <span className="text-[11px] opacity-70">{m.role === "host" ? "Host" : "Moderator"}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
           {showCommands && matching.length > 0 && (
             <div className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-2xl bg-popover p-1.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
               {matching.map((c) => (
@@ -425,15 +510,34 @@ export function ChatPanel({
             value={text}
             disabled={chatMuted}
             onKeyDown={(e) => {
+              if (tagOpen) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const d = e.key === "ArrowDown" ? 1 : -1;
+                  setTagIdx((i) => (i + d + tagCandidates.length) % tagCandidates.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pickTag(tagCandidates[Math.min(tagIdx, tagCandidates.length - 1)].name);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDismissedTag(tag?.start ?? null);
+                  return;
+                }
+              }
               if (e.key === "Escape" && replyTo) setReplyTo(null);
             }}
-            onChange={(e) => handleChange(e.target.value)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+            onChange={(e) => handleChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
             onBlur={() => {
               lastTypingSent.current = 0;
               onTyping(false);
             }}
             maxLength={LIMITS.chatMax}
-            placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Reply" : "Message"}
+            placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Reply" : "Message, or @ to tag someone"}
             aria-label="Chat message"
             suppressHydrationWarning
             className="h-9 w-full rounded-full border border-separator bg-card pr-10 pl-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 placeholder:text-label-secondary focus:border-primary/50 focus:ring-4 focus:ring-ring/20 disabled:opacity-60"

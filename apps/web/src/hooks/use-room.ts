@@ -31,7 +31,10 @@ export interface FloatingReaction {
   id: string;
   emoji: string;
   name: string;
+  /** Offset in px from the right edge, inside the reaction lane. */
   x: number;
+  /** Sideways drift in px over the reaction's lifetime. */
+  sway: number;
 }
 
 export interface RoomState {
@@ -168,7 +171,8 @@ export function useRoom(roomId: string) {
     );
     socket.on("reaction", (r) => {
       const name = membersRef.current.find((m) => m.id === r.memberId)?.name ?? "";
-      const item = { id: r.id, emoji: r.emoji, name, x: 8 + Math.random() * 84 };
+      // Spread bursts across the right-hand lane and give each its own drift.
+      const item = { id: r.id, emoji: r.emoji, name, x: Math.round(Math.random() * 56), sway: Math.round((Math.random() - 0.5) * 48) };
       setReactions((list) => [...list.slice(-30), item]);
       setTimeout(() => setReactions((list) => list.filter((x) => x.id !== item.id)), 3200);
     });

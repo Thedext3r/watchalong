@@ -168,7 +168,7 @@
 
 /* Dark glass used on top of video regardless of theme. */
 @utility glass-dark {
-  background-color: rgb(30 30 32 / 0.55);
+  background-color: rgb(28 28 30 / 0.68);
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
 }
@@ -193,11 +193,13 @@
 }
 
 /* Floating emoji reactions over the player */
+/* --sway (set per reaction) adds a gentle sideways drift as each emoji rises. */
 @keyframes float-up {
-  0% { transform: translateY(0) scale(0.5); opacity: 0; }
-  12% { transform: translateY(-14px) scale(1.15); opacity: 1; }
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  12% { transform: translate(calc(var(--sway, 0px) * -0.3), -18px) scale(1.15); opacity: 1; }
+  55% { transform: translate(calc(var(--sway, 0px) * 0.6), -140px) scale(1); }
   80% { opacity: 1; }
-  100% { transform: translateY(-240px) scale(1); opacity: 0; }
+  100% { transform: translate(var(--sway, 0px), -260px) scale(0.95); opacity: 0; }
 }
 
 @utility animate-float-up {

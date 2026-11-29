@@ -92,7 +92,7 @@ export function Showcase() {
                   <motion.span
                     key={e}
                     className="absolute bottom-16 text-3xl drop-shadow-lg sm:text-4xl"
-                    style={{ left: `${14 + i * 17}%` }}
+                    style={{ right: `${3 + (i % 2) * 3}%` }}
                     initial={{ opacity: 0, y: 0 }}
                     animate={{ opacity: [0, 1, 1, 0], y: [0, -40, -110, -170], scale: [0.6, 1.15, 1, 0.9] }}
                     transition={{ duration: 3.6, delay: i * 0.9, repeat: Infinity, repeatDelay: 2.2, ease: "easeOut" }}
