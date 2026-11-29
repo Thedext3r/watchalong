@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 
 export default function Home() {
   return (
-    <div className="flex min-h-dvh flex-col">
+    // overflow-x-clip: the decorative glow behind the product shot must never widen the page.
+    <div className="flex min-h-dvh flex-col overflow-x-clip">
       <header className="glass sticky top-0 z-40 border-b border-separator/50">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between px-5">
           <Logo />

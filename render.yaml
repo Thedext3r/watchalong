@@ -2,7 +2,7 @@
 # Free instances sleep after ~15 min without traffic and take ~30s to wake.
 services:
   - type: web
-    name: watchalong-server
+    name: couch-server
     runtime: node
     plan: free
     buildCommand: npm ci && npm run build --workspace=@watchalong/server
