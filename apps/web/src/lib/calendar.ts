@@ -16,7 +16,7 @@ export function googleCalendarUrl(e: PartyEvent): string {
     action: "TEMPLATE",
     text: e.title,
     dates: `${fmt(e.start)}/${fmt(end)}`,
-    details: `Join the watch party on Couch: ${e.url}`,
+    details: `Join the watch party on Syncd: ${e.url}`,
     location: e.url,
   });
   return `https://calendar.google.com/calendar/render?${p.toString()}`;
@@ -29,14 +29,14 @@ export function downloadIcs(e: PartyEvent) {
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Couch//Watch Party//EN",
+    "PRODID:-//Syncd//Watch Party//EN",
     "BEGIN:VEVENT",
     `UID:${fmt(e.start)}-${Math.random().toString(36).slice(2)}@couch`,
     `DTSTAMP:${fmt(Date.now())}`,
     `DTSTART:${fmt(e.start)}`,
     `DTEND:${fmt(end)}`,
     `SUMMARY:${esc(e.title)}`,
-    `DESCRIPTION:${esc(`Join the watch party on Couch: ${e.url}`)}`,
+    `DESCRIPTION:${esc(`Join the watch party on Syncd: ${e.url}`)}`,
     `URL:${e.url}`,
     "BEGIN:VALARM",
     "TRIGGER:-PT10M",

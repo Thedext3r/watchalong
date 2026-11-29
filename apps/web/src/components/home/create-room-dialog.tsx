@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS } from "@watchalong/shared";
-import { parseYouTubeId } from "@watchalong/shared";
+import { parseMediaUrl } from "@watchalong/shared";
 import { CalendarClock, Globe, KeyRound, Link2, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -127,7 +127,7 @@ export function CreateRoomDialog({ children, scheduled = false }: { children: Re
                     min={minStart}
                     onChange={(e) => setStartAt(e.target.value)}
                     required
-                    className="ml-auto rounded-lg bg-fill-strong px-2 py-1 text-[15px] text-primary outline-none [color-scheme:light] dark:[color-scheme:dark]"
+                    className="ml-auto rounded-lg bg-fill-strong px-2 py-1 text-[15px] text-link outline-none [color-scheme:light] dark:[color-scheme:dark]"
                   />
                 </div>
                 <div className="flex items-center gap-2 px-4 py-2">
@@ -136,8 +136,8 @@ export function CreateRoomDialog({ children, scheduled = false }: { children: Re
                     value={videoUrl}
                     onChange={(e) => setVideoUrl(e.target.value)}
                     placeholder="Video or stream to start with (optional)"
-                    aria-label="YouTube link to start with"
-                    aria-invalid={!!videoUrl.trim() && !parseYouTubeId(videoUrl)}
+                    aria-label="Video or stream link to start with"
+                    aria-invalid={!!videoUrl.trim() && !parseMediaUrl(videoUrl)}
                     className="h-8 w-full bg-transparent text-[15px] outline-none placeholder:text-label-secondary aria-invalid:text-destructive"
                   />
                 </div>

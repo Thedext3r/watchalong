@@ -13,9 +13,9 @@ const buttonVariants = cva(
         secondary: "bg-fill text-foreground hover:bg-fill-strong aria-expanded:bg-fill-strong",
         outline: "border border-border bg-card text-foreground shadow-xs hover:bg-accent aria-expanded:bg-accent",
         ghost: "text-foreground hover:bg-accent aria-expanded:bg-accent",
-        tinted: "bg-primary/12 text-primary hover:bg-primary/18 dark:bg-primary/20 dark:hover:bg-primary/28",
+        tinted: "bg-link/12 text-link hover:bg-link/18 dark:bg-link/20 dark:hover:bg-link/28",
         destructive: "bg-destructive/12 text-destructive hover:bg-destructive/18 dark:bg-destructive/20",
-        link: "rounded-md text-primary hover:underline underline-offset-4",
+        link: "rounded-md text-link hover:underline underline-offset-4",
       },
       size: {
         default: "h-9 gap-1.5 px-4 text-sm",

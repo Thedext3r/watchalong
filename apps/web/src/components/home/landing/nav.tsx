@@ -26,9 +26,9 @@ export function Nav() {
         <Logo />
         <nav className="flex items-center gap-1 text-[13px]">
           {[
-            ["#features", "Features"],
-            ["#upcoming", "Upcoming"],
             ["#live", "Live Now"],
+            ["#upcoming", "Upcoming"],
+            ["#features", "Features"],
           ].map(([href, label]) => (
             <Link key={href} href={href} className="hidden rounded-full px-3 py-1.5 text-foreground/80 hover:text-foreground sm:block">
               {label}
@@ -45,7 +45,7 @@ export function Nav() {
       <motion.div
         aria-hidden
         style={{ scaleX: progress }}
-        className="absolute inset-x-0 -bottom-px h-[2px] origin-left bg-gradient-to-r from-[#ff6a3d] via-[#ff2d55] to-[#bf5af2]"
+        className="absolute inset-x-0 -bottom-px h-[2px] origin-left bg-gradient-to-r from-brand-pink via-brand-cyan to-brand-lime"
       />
     </header>
   );

@@ -5,6 +5,8 @@ import {
   canSpeak,
   expectedPosition,
   isStaff,
+  sameVideo,
+  toVideoInfo,
   type ChatKind,
   type ChatMessage,
   type ControlMode,
@@ -138,13 +140,13 @@ export class Room {
     if (this.playback.video) return;
     const v = this.scheduledVideo ?? this.queue.shift() ?? null;
     if (!v) return;
-    const { videoId, title, author, thumbnail } = v;
     this.playback = {
-      video: { videoId, title, author, thumbnail },
+      video: toVideoInfo(v),
       playing: true,
       position: 0,
       updatedAt: at,
       loadId: this.playback.loadId + 1,
+      ...(v.live ? { live: true } : {}),
     };
   }
 
@@ -378,11 +380,13 @@ export class Room {
 
   private setVideo(video: VideoInfo | null) {
     this.playback = {
-      video,
+      video: video && toVideoInfo(video),
       playing: video !== null,
       position: 0,
       updatedAt: Date.now(),
       loadId: this.playback.loadId + 1,
+      // Twitch and Kick channels are live from the start.
+      ...(video?.live ? { live: true } : {}),
     };
   }
 
@@ -430,8 +434,7 @@ export class Room {
   advance() {
     const next = this.queue.shift();
     if (next) {
-      const { videoId, title, author, thumbnail } = next;
-      this.setVideo({ videoId, title, author, thumbnail });
+      this.setVideo(next);
     } else if (this.playback.video) {
       this.playback = {
         ...this.playback,
@@ -457,7 +460,7 @@ export class Room {
   enqueue(actorId: string, video: VideoInfo): QueueItem {
     const m = this.requireControl(actorId);
     if (this.queue.length >= LIMITS.queueMax) throw new RoomError("The queue is full.");
-    if (this.queue.some((q) => q.videoId === video.videoId)) throw new RoomError("That video is already queued.");
+    if (this.queue.some((q) => sameVideo(q, video))) throw new RoomError("That video is already queued.");
     const item: QueueItem = {
       ...video,
       qid: uid(6),

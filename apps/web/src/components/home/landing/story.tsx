@@ -145,7 +145,7 @@ function QueueVisual() {
           <div className={cn("aspect-video w-24 shrink-0 rounded-xl bg-gradient-to-br", q.g)} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-semibold">{q.t}</p>
-            {i === 0 && <p className="text-[12px] font-semibold text-primary">Plays next</p>}
+            {i === 0 && <p className="text-[12px] font-semibold text-link">Plays next</p>}
           </div>
           <span
             className={cn(
@@ -199,7 +199,7 @@ function ScheduleVisual() {
   const ss = String(s % 60).padStart(2, "0");
   return (
     <div className="flex flex-col items-center gap-5 text-center">
-      <span className="grid size-14 place-items-center rounded-2xl bg-[#ff2d55] text-white">
+      <span className="grid size-14 place-items-center rounded-2xl bg-brand-pink text-white">
         <CalendarClock className="size-7" />
       </span>
       <p className="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">Grand Finals starts in</p>
@@ -253,7 +253,7 @@ export function Story() {
           {/* Steps */}
           <div className="order-2 md:order-1">
             <div className="mb-8 h-1 w-full overflow-hidden rounded-full bg-fill-strong md:mb-10">
-              <motion.div className="h-full rounded-full bg-gradient-to-r from-[#ff6a3d] via-[#ff2d55] to-[#bf5af2]" style={{ width: bar }} />
+              <motion.div className="h-full rounded-full bg-gradient-to-r from-brand-pink via-brand-cyan to-brand-lime" style={{ width: bar }} />
             </div>
             <ol className="grid gap-1 md:gap-3">
               {STEPS.map((s, i) => {
@@ -285,7 +285,7 @@ export function Story() {
 
           {/* Visual */}
           <div className="relative order-1 md:order-2">
-            <div className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,45,85,0.18),transparent_65%)] blur-2xl" />
+            <div className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,61,165,0.18),transparent_65%)] blur-2xl" />
             <div className="relative h-[340px] overflow-hidden rounded-[32px] bg-card p-7 shadow-apple-lg ring-1 ring-black/5 sm:h-[420px] sm:p-10 dark:ring-white/10">
               <AnimatePresence mode="wait">
                 <motion.div

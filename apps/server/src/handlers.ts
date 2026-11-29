@@ -1,10 +1,10 @@
-import { LIMITS, REACTIONS, TAPBACKS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
+import { LIMITS, REACTIONS, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 import type { RoomManager } from "./manager.js";
 import { RoomError, type Room } from "./room.js";
 import { RateLimiter, cleanText, hashPassword, verifyPassword } from "./util.js";
-import { VideoError, fetchVideoInfo } from "./youtube.js";
+import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
 
 interface SocketData {
   clientKey: string;
@@ -270,9 +270,9 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       const { url } = schemas.url.parse(raw);
       const { room, memberId } = ctx();
       room.requireControl(memberId);
-      const id = parseYouTubeId(url);
-      if (!id) throw new RoomError("That doesn't look like a YouTube link.");
-      const video = await fetchVideoInfo(id);
+      const ref = parseMediaUrl(url);
+      if (!ref) throw new RoomError(BAD_LINK);
+      const video = await fetchMediaInfo(ref);
       const m = room.requireMember(memberId);
       room.load(memberId, video);
       emitPlayback(room);
@@ -311,9 +311,9 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       const { url } = schemas.url.parse(raw);
       const { room, memberId } = ctx();
       room.requireControl(memberId);
-      const id = parseYouTubeId(url);
-      if (!id) throw new RoomError("That doesn't look like a YouTube link.");
-      const video = await fetchVideoInfo(id);
+      const ref = parseMediaUrl(url);
+      if (!ref) throw new RoomError(BAD_LINK);
+      const video = await fetchMediaInfo(ref);
       const item = room.enqueue(memberId, video);
       const started = room.autostartIfIdle();
       emitQueue(room);

@@ -227,11 +227,11 @@ export function ChatPanel({
           await sendAndClear(`${arg} ¯\\_(ツ)_/¯`.trim());
           return;
         case "/play":
-          if (!arg) return toast.error("Try: /play followed by a YouTube link");
+          if (!arg) return toast.error("Try: /play followed by a YouTube link or a Twitch or Kick channel");
           if (needsControl()) await clearAfter(onPlay(arg));
           return;
         case "/queue":
-          if (!arg) return toast.error("Try: /queue followed by a YouTube link");
+          if (!arg) return toast.error("Try: /queue followed by a YouTube link or a Twitch or Kick channel");
           if (needsControl()) await clearAfter(onQueue(arg));
           return;
         case "/skip":
@@ -354,7 +354,7 @@ export function ChatPanel({
               if (play || live) {
                 return (
                   <div key={m.id} className="mx-1 my-2 flex items-center gap-3 rounded-xl bg-fill/50 px-3 py-2.5 ring-1 ring-separator/50 dark:bg-fill/70">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#ff6a3d] to-[#ff2d78] text-white shadow-sm">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-pink to-[#9b5cff] text-white shadow-sm">
                       <Play className="ml-px size-3.5 fill-current" />
                     </span>
                     <div className="min-w-0">
@@ -462,7 +462,7 @@ export function ChatPanel({
                         title={ids.map((id) => (id === selfId ? "You" : (nameOf.get(id) ?? "Someone"))).join(", ")}
                         className={cn(
                           "inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-[11.5px] font-medium tabular-nums transition-colors",
-                          myTap === e ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "bg-fill/60 text-label-secondary hover:bg-fill",
+                          myTap === e ? "bg-link/15 text-link ring-1 ring-link/40" : "bg-fill/60 text-label-secondary hover:bg-fill",
                         )}
                       >
                         <span className="text-[13px]">{e}</span>
@@ -523,7 +523,7 @@ export function ChatPanel({
                             }}
                             className={cn(
                               "grid size-8 place-items-center rounded-md text-[17px] transition-transform hover:scale-110 hover:bg-accent",
-                              myTap === e && "bg-primary/20",
+                              myTap === e && "bg-link/20",
                             )}
                           >
                             {e}
@@ -544,7 +544,7 @@ export function ChatPanel({
             onClick={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" })}
             className="glass absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover px-3 py-1.5 text-[12px] font-medium shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
           >
-            <ChevronDown className="size-3.5 text-primary" /> New messages
+            <ChevronDown className="size-3.5 text-link" /> New messages
           </button>
         )}
       </div>
@@ -569,7 +569,7 @@ export function ChatPanel({
 
         {replyTo && (
           <div className="animate-bubble-in flex items-center gap-2 rounded-xl py-1 pr-1 pl-2.5 shadow-[inset_2px_0_0_var(--primary)]">
-            <CornerDownRight className="size-3.5 shrink-0 text-primary" />
+            <CornerDownRight className="size-3.5 shrink-0 text-link" />
             <p className="min-w-0 flex-1 truncate text-[12px]">
               <span className="text-label-secondary">Replying to </span>
               <span className="font-semibold">@{replyTo.memberId === selfId ? selfName : replyTo.name}</span>
@@ -659,7 +659,7 @@ export function ChatPanel({
             </div>
           )}
 
-          <div className="rounded-2xl bg-fill/50 p-1 ring-1 ring-separator/60 transition-[box-shadow,background-color] duration-200 focus-within:bg-card focus-within:ring-primary/40 focus-within:shadow-apple dark:bg-fill/70">
+          <div className="rounded-2xl bg-fill/50 p-1 ring-1 ring-separator/60 transition-[box-shadow,background-color] duration-200 focus-within:bg-card focus-within:ring-link/40 focus-within:shadow-apple dark:bg-fill/70">
             <div className="flex items-center gap-1">
             <input
                 ref={inputRef}

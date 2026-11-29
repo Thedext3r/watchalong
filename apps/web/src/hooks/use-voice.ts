@@ -30,7 +30,10 @@ interface Peer {
   pending: RTCIceCandidateInit[];
 }
 
-const SPEAKING_THRESHOLD = 0.04;
+/** Mic level (RMS) that counts as talking. Low enough for quiet mics and laptop mics. */
+const SPEAKING_THRESHOLD = 0.015;
+/** Keep someone marked as talking this long after their last loud moment, so it doesn't flicker between words. */
+const SPEAKING_HOLD_MS = 500;
 
 /**
  * Voice chat over a WebRTC mesh. The server only relays signaling and is the
@@ -68,6 +71,11 @@ export function useVoice({
   const self = members.find((m) => m.id === selfId) ?? null;
   const allowed = self ? canSpeak(self, voiceMode) : false;
   const shouldSend = joined && allowed && !!self && !self.micMuted;
+  /** Muted (or not allowed to talk) means never shown as talking, even if the mic hears something. */
+  const selfMutedRef = useRef(!shouldSend);
+  useEffect(() => {
+    selfMutedRef.current = !shouldSend;
+  }, [shouldSend]);
 
   const signal = useCallback(
     (to: string, data: VoiceSignal) => getSocket()?.emit("voice:signal", { to, data }),
@@ -269,12 +277,22 @@ export function useVoice({
       for (const v of buf) sum += v * v;
       return Math.sqrt(sum / buf.length);
     };
+    const lastLoud = new Map<string, number>();
     const t = setInterval(() => {
+      // A context the browser paused would read silence and hide every indicator.
+      if (audioCtx.current?.state === "suspended") audioCtx.current.resume().catch(() => {});
+      const now = Date.now();
+      if (selfId && localStream.current && !selfMutedRef.current && level(localAnalyser.current) > SPEAKING_THRESHOLD)
+        lastLoud.set(selfId, now);
+      for (const [id, p] of peers.current) if (!p.audio.muted && level(p.analyser) > SPEAKING_THRESHOLD) lastLoud.set(id, now);
       const next = new Set<string>();
-      if (selfId && localStream.current && level(localAnalyser.current) > SPEAKING_THRESHOLD) next.add(selfId);
-      for (const [id, p] of peers.current) if (!p.audio.muted && level(p.analyser) > SPEAKING_THRESHOLD) next.add(id);
+      for (const [id, at] of lastLoud) {
+        if (now - at <= SPEAKING_HOLD_MS) next.add(id);
+        else lastLoud.delete(id);
+      }
+      if (selfId && selfMutedRef.current) next.delete(selfId);
       setSpeaking((prev) => (prev.size === next.size && [...next].every((x) => prev.has(x)) ? prev : next));
-    }, 150);
+    }, 100);
     return () => clearInterval(t);
   }, [joined, selfId]);
 
@@ -328,6 +346,7 @@ export function useVoice({
   useEffect(() => () => teardown(), [teardown]);
 
   return {
+    selfId,
     joined,
     joining,
     allowed,

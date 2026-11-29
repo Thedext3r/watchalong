@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Hand, Ellipsis, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Hand, Ellipsis, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,10 +22,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useRoom } from "@/hooks/use-room";
 import { useVoice } from "@/hooks/use-voice";
 import { ApiError, api } from "@/lib/api";
 import { getSavedName } from "@/lib/identity";
+import { randomName } from "@/lib/random-name";
 import { cn } from "@/lib/utils";
 import { startLabel } from "@/lib/calendar";
 import { AddVideoForm } from "./add-video-form";
@@ -38,7 +40,8 @@ import { VoicePanel } from "./voice-panel";
 import { ReactionsOverlay } from "./reactions-overlay";
 import { SettingsDialog } from "./settings-dialog";
 import { ShareDialog } from "./share-dialog";
-import { YouTubePlayer } from "./youtube-player";
+import { MediaPlayer } from "./media-player";
+import { ProviderTag, VideoThumb } from "./video-thumb";
 
 type Preview = { kind: "loading" } | { kind: "ready"; room: RoomSummary } | { kind: "missing" } | { kind: "offline"; message: string };
 type Tab = "chat" | "queue" | "people";
@@ -111,7 +114,7 @@ export function RoomView({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     const name = s?.settings.name ?? (preview.kind === "ready" ? preview.room.name : null);
-    if (name) document.title = `${name} · Couch`;
+    if (name) document.title = `${name} · Syncd`;
   }, [s?.settings.name, preview]);
 
   if (room.status === "kicked") {
@@ -284,7 +287,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                   onStart={actions.startParty}
                 />
               ) : (
-              <YouTubePlayer
+              <MediaPlayer
                 playback={s.playback}
                 serverNow={room.serverNow}
                 canControl={canControl}
@@ -303,7 +306,9 @@ export function RoomView({ roomId }: { roomId: string }) {
             <div className="grid gap-4">
               {s.playback.video && (
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold tracking-wider text-label-secondary uppercase">Now Playing</p>
+                  <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase">
+                    Now Playing <ProviderTag video={s.playback.video} />
+                  </p>
                   <h2 className="text-display mt-1 line-clamp-2 text-xl sm:text-2xl" title={s.playback.video.title}>
                     {s.playback.video.title}
                   </h2>
@@ -411,6 +416,8 @@ function JoinScreen({
 }) {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  /** Spins the dice icon once per roll. */
+  const [rolls, setRolls] = useState(0);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -426,7 +433,7 @@ function JoinScreen({
 
   return (
     <div className="relative flex min-h-dvh flex-col">
-      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[60vh] bg-[radial-gradient(ellipse_at_top,rgba(255,45,85,0.14),transparent_65%)]" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[60vh] bg-[radial-gradient(ellipse_at_top,rgba(198,255,61,0.07),transparent_65%)]" />
       <header className="flex h-12 items-center justify-between px-3">
         <Button asChild variant="link" size="sm" className="px-1.5 text-[15px] font-normal hover:no-underline">
           <Link href="/">
@@ -439,8 +446,7 @@ function JoinScreen({
       <div className="grid flex-1 place-items-center px-5 pb-16">
         <div className="animate-rise-in flex w-full max-w-sm flex-col items-center text-center">
           {r?.nowPlaying ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={r.nowPlaying.thumbnail} alt="" className="mb-7 aspect-video w-full rounded-2xl object-cover shadow-apple-lg" />
+            <VideoThumb video={r.nowPlaying} lazy={false} className="mb-7 aspect-video w-full rounded-2xl shadow-apple-lg" />
           ) : (
             <LogoMark className="mb-6 size-20 shadow-apple-lg" />
           )}
@@ -456,7 +462,7 @@ function JoinScreen({
               </p>
               {r.nowPlaying && <p className="mt-1 line-clamp-1 text-[13px] text-label-secondary">Now playing: {r.nowPlaying.title}</p>}
               {r.schedule && r.schedule.startedAt === null && (
-                <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-primary/12 px-3 py-1 text-[13px] font-semibold text-primary">
+                <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-link/12 px-3 py-1 text-[13px] font-semibold text-link">
                   Starts {startLabel(r.schedule.at)}
                 </p>
               )}
@@ -480,16 +486,38 @@ function JoinScreen({
               if (valid) onJoin(name.trim(), needsPassword ? password : undefined);
             }}
           >
-            <Input
-              ref={nameRef}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={LIMITS.nameMax}
-              placeholder="Your name"
-              aria-label="Your name"
-              autoComplete="nickname"
-              className="h-12 rounded-2xl text-center text-[17px]"
-            />
+            <div className="relative">
+              <Input
+                ref={nameRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={LIMITS.nameMax}
+                placeholder="Your name"
+                aria-label="Your name"
+                autoComplete="nickname"
+                className="h-12 rounded-2xl px-12 text-center text-[17px]"
+              />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Random name"
+                    onClick={() => {
+                      setName(randomName(name));
+                      setRolls((n) => n + 1);
+                      nameRef.current?.focus();
+                    }}
+                    className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-fill hover:text-foreground"
+                  >
+                    <Dices
+                      className="size-5 transition-transform duration-500 ease-apple"
+                      style={{ transform: `rotate(${rolls * 360}deg)` }}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Random name</TooltipContent>
+              </Tooltip>
+            </div>
             {needsPassword && (
               <Input
                 type="password"

@@ -11,7 +11,7 @@ const CHAT = [
   { n: "Leo", c: "#0a84ff", t: "rewind it, Sam missed it" },
   { n: "You", c: "#0a84ff", t: "on it", mine: true },
   { n: "Sam", c: "#30d158", t: "W be legit" },
-  { n: "Ari", c: "#ff9f0a", t: "mar goblin" },
+  { n: "Ari", c: "#ff9f0a", t: "nice be goblin" },
 ];
 
 const VOICE = [
@@ -50,7 +50,7 @@ export function Showcase() {
       <motion.div
         aria-hidden
         style={{ opacity: glow }}
-        className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 mx-auto h-[70%] max-w-5xl rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,45,85,0.35),rgba(94,92,230,0.25)_45%,transparent_70%)] blur-3xl"
+        className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 mx-auto h-[70%] max-w-5xl rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,61,165,0.2),rgba(61,225,255,0.25)_45%,transparent_70%)] blur-3xl"
       />
       <motion.div
         style={{ rotateX, scale, y, transformOrigin: "50% 0%" }}

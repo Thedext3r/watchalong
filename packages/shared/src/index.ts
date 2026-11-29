@@ -51,11 +51,34 @@ export interface Member {
   handRaised: boolean;
 }
 
+/** Where a video comes from. Missing means YouTube (rooms saved before Twitch/Kick). */
+export type Provider = "youtube" | "twitch" | "kick";
+
 export interface VideoInfo {
+  provider?: Provider;
+  /** YouTube: the 11-char video id. Twitch: the channel login. Kick: the channel slug. */
   videoId: string;
   title: string;
   author: string;
+  /** May be empty (Kick); the UI shows a branded card instead. */
   thumbnail: string;
+  /** Known to be a live channel when added (Twitch and Kick channels). */
+  live?: boolean;
+}
+
+export const PROVIDER_NAME: Record<Provider, string> = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
+
+export const providerOf = (v: Pick<VideoInfo, "provider">): Provider => v.provider ?? "youtube";
+
+/** Same video, regardless of which object it lives in. */
+export const sameVideo = (a: VideoInfo, b: VideoInfo) => providerOf(a) === providerOf(b) && a.videoId === b.videoId;
+
+/** Copy just the VideoInfo fields (drops queue metadata). */
+export function toVideoInfo(v: VideoInfo): VideoInfo {
+  const out: VideoInfo = { videoId: v.videoId, title: v.title, author: v.author, thumbnail: v.thumbnail };
+  if (v.provider && v.provider !== "youtube") out.provider = v.provider;
+  if (v.live) out.live = true;
+  return out;
 }
 
 export interface QueueItem extends VideoInfo {
@@ -249,6 +272,50 @@ export function parseYouTubeId(input: string): string | null {
     }
   } catch {
     /* not a URL */
+  }
+  return null;
+}
+
+export interface MediaRef {
+  provider: Provider;
+  /** Same format as VideoInfo.videoId. */
+  id: string;
+}
+
+const TWITCH_RESERVED = new Set([
+  "directory", "videos", "settings", "search", "p", "downloads", "jobs", "turbo", "subscriptions",
+  "inventory", "wallet", "drops", "friends", "messages", "login", "signup", "store", "prime", "following",
+]);
+const KICK_RESERVED = new Set([
+  "browse", "categories", "category", "video", "videos", "clips", "following", "search", "dashboard",
+  "settings", "login", "signup", "terms-of-service", "privacy-policy", "community-guidelines", "dmca-policy",
+]);
+
+/**
+ * Parse a YouTube, Twitch or Kick link. Twitch and Kick are live channels only:
+ * a watch party on those platforms is about watching the stream as it happens.
+ */
+export function parseMediaUrl(input: string): MediaRef | null {
+  const yt = parseYouTubeId(input);
+  if (yt) return { provider: "youtube", id: yt };
+  const s = (input || "").trim();
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (host === "twitch.tv") {
+    const ch = parts[0]?.toLowerCase();
+    if (parts.length === 1 && ch && /^[a-z0-9_]{3,25}$/.test(ch) && !TWITCH_RESERVED.has(ch)) return { provider: "twitch", id: ch };
+    return null;
+  }
+  if (host === "kick.com" || host === "player.kick.com") {
+    const slug = parts[0]?.toLowerCase();
+    if (parts.length === 1 && slug && /^[a-z0-9_-]{3,25}$/.test(slug) && !KICK_RESERVED.has(slug)) return { provider: "kick", id: slug };
+    return null;
   }
   return null;
 }
