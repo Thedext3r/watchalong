@@ -38,6 +38,7 @@ import {
 import { GroupedSection } from "@/components/ui/grouped-list";
 import { cn } from "@/lib/utils";
 import { MemberAvatar } from "./member-avatar";
+import { SpeakingBars } from "./speaking-bars";
 
 interface Props {
   members: Member[];
@@ -59,7 +60,7 @@ const rank = (m: Member) => (m.role === "host" ? 3 : m.role === "mod" ? 2 : m.ch
 function RoleBadges({ m }: { m: Member }) {
   const badges: { label: string; className: string; icon: React.ReactNode }[] = [];
   if (m.role === "host") badges.push({ label: "Host", className: "bg-system-orange/15 text-system-orange", icon: <Crown /> });
-  if (m.role === "mod") badges.push({ label: "Moderator", className: "bg-primary/12 text-primary", icon: <Shield /> });
+  if (m.role === "mod") badges.push({ label: "Moderator", className: "bg-link/12 text-link", icon: <Shield /> });
   if (m.chatMod) badges.push({ label: "Chat Mod", className: "bg-[#af52de]/14 text-[#af52de]", icon: <MessageSquareText /> });
   if (m.speaker) badges.push({ label: "Speaker", className: "bg-system-green/15 text-system-green", icon: <Mic /> });
   if (m.chatMuted) badges.push({ label: "Muted in Chat", className: "bg-system-red/12 text-system-red", icon: <MessageSquareOff /> });
@@ -108,11 +109,12 @@ export function PeoplePanel({ members, self, voiceMode, speaking, onKick, onRole
           name={m.name}
           color={m.color}
           online={m.online}
-          className={cn("ring-2 ring-offset-1 ring-offset-card transition-[box-shadow]", talking ? "ring-system-green" : "ring-transparent")}
+          className={cn("ring-2 ring-offset-1 ring-offset-card transition-[box-shadow]", talking ? "ring-system-green shadow-[0_0_12px_rgb(48_209_88/0.6)]" : "ring-transparent")}
         />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate text-[15px] leading-tight">
-            <span className="truncate">{m.name}</span>
+            <span className={cn("truncate", talking && "font-semibold text-system-green")}>{m.name}</span>
+            {talking && <SpeakingBars className="shrink-0 text-system-green" />}
             {m.id === self.id && <span className="text-label-secondary">(You)</span>}
           </p>
           {!m.online ? <p className="mt-0.5 text-[12px] text-label-secondary">Reconnecting…</p> : <RoleBadges m={m} />}
