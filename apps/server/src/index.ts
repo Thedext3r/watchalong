@@ -7,6 +7,7 @@ import { registerHandlers, type IO } from "./handlers.js";
 import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
+import { errorLogs } from "./error-log.js";
 import { TrafficTracker } from "./traffic.js";
 import { RateLimiter, cleanText } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
@@ -131,7 +132,13 @@ const http = createServer(async (req, res) => {
         },
         rooms: allRooms,
         traffic: trafficSummary,
+        errors: errorLogs.list(),
       });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/errors/clear") {
+      if (!checkAdminPassword(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      errorLogs.clear();
+      return send(req, res, 200, { ok: true });
     }
     const m = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (req.method === "GET" && m) {
@@ -174,6 +181,7 @@ const http = createServer(async (req, res) => {
     send(req, res, 404, { error: "Not found." });
   } catch (e) {
     if (e instanceof RoomError) return send(req, res, 400, { error: e.message });
+    errorLogs.record("http", e, `${req.method || "GET"} ${url.pathname}`);
     console.error(e);
     send(req, res, 500, { error: "Server error." });
   }
@@ -192,6 +200,10 @@ io.use((socket, next) => {
   if (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key)) return next(new Error("invalid client key"));
   socket.data.clientKey = key;
   next();
+});
+
+io.engine.on("connection_error", (err) => {
+  errorLogs.record("socket-engine", err.message || "Connection error", `code=${err.code}`);
 });
 
 io.on("connection", (socket) => {

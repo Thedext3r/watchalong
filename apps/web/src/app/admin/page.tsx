@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Trash2,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -39,6 +41,7 @@ export default function AdminPage() {
   const [filter, setFilter] = useState<"all" | "live" | "upcoming" | "idle">("all");
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [clearingErrors, setClearingErrors] = useState(false);
 
   const loadStats = useCallback(async (pw: string, silent = false) => {
     if (!silent) setLoading(true);
@@ -114,6 +117,19 @@ export default function AdminPage() {
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
     } catch {
       /* ignore */
+    }
+  };
+
+  const handleClearErrors = async () => {
+    if (!password || clearingErrors) return;
+    setClearingErrors(true);
+    try {
+      await api.clearAdminErrors(password);
+      setStats((cur) => (cur ? { ...cur, errors: [] } : cur));
+    } catch {
+      /* ignore */
+    } finally {
+      setClearingErrors(false);
     }
   };
 
@@ -368,6 +384,53 @@ export default function AdminPage() {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </section>
+
+        {/* Error Logs */}
+        <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className={cn("size-4", stats.errors.length > 0 ? "text-destructive" : "text-label-secondary")} />
+              <h2 className="text-sm font-semibold tracking-tight">
+                Error Logs ({stats.errors.length})
+              </h2>
+            </div>
+            {stats.errors.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => void handleClearErrors()} disabled={clearingErrors}>
+                <Trash2 className="size-3.5" />
+                {clearingErrors ? "Clearing…" : "Clear"}
+              </Button>
+            )}
+          </div>
+
+          {stats.errors.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-label-secondary">
+              No server errors recorded.
+            </div>
+          ) : (
+            <div className="scrollbar-thin flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-1">
+              {stats.errors.map((err) => (
+                <div key={err.id} className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                        {err.source}
+                      </span>
+                      <span className="font-medium text-foreground">{err.message}</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-label-secondary">
+                      {new Date(err.ts).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  {err.detail && (
+                    <pre className="mt-2 overflow-x-auto rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-relaxed text-label-secondary">
+                      {err.detail}
+                    </pre>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </section>

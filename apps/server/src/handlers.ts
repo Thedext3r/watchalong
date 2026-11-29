@@ -1,6 +1,7 @@
 import { LIMITS, REACTIONS, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
+import { errorLogs } from "./error-log.js";
 import type { RoomManager } from "./manager.js";
 import { RoomError, type Room } from "./room.js";
 import { RateLimiter, cleanText, hashPassword, verifyPassword } from "./util.js";
@@ -158,7 +159,10 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
               : e instanceof z.ZodError
                 ? "Invalid request."
                 : "Something went wrong.";
-          if (!(e instanceof RoomError || e instanceof VideoError || e instanceof z.ZodError)) console.error(event, e);
+          if (!(e instanceof RoomError || e instanceof VideoError || e instanceof z.ZodError)) {
+            errorLogs.record("socket", e, `event=${String(event)}`);
+            console.error(event, e);
+          }
           if (ack) ack({ ok: false, error: msg });
           else socket.emit("server:notice", { level: "error", text: msg });
         }
@@ -468,8 +472,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       if (!room.isDue()) continue;
       try {
         room.start(null);
-        announceStart(room).catch((e) => console.error("announce failed", e));
+        announceStart(room).catch((e) => {
+          errorLogs.record("schedule", e, `room=${room.id}`);
+          console.error("announce failed", e);
+        });
       } catch (e) {
+        errorLogs.record("schedule", e, `room=${room.id}`);
         console.error("scheduled start failed", e);
       }
     }
