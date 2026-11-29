@@ -114,18 +114,47 @@ aside{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 .aside-head h2{margin:0;font-size:14px;font-weight:600}
-#log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
-.msg{display:flex;align-items:flex-start;gap:8px;word-break:break-word;font-size:13px}
+#log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.msg{
+  display:flex;align-items:flex-start;gap:8px;word-break:break-word;font-size:13px;
+  padding:6px 8px;margin:0 -8px;border-radius:var(--radius);cursor:pointer;
+  transition:background-color .12s;position:relative;
+}
+.msg:hover{background:var(--accent)}
+.msg.replying-target{background:var(--accent);box-shadow:inset 2px 0 0 var(--ring)}
 .avatar{
   width:24px;height:24px;border-radius:9999px;background:var(--secondary);border:1px solid var(--border);
   display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--fg);flex-shrink:0;margin-top:1px;
 }
 .msg.me .avatar{background:var(--primary);color:var(--primary-fg);border-color:transparent}
 .msg-body{min-width:0;flex:1}
-.msg-name{font-weight:600;font-size:12px;margin-right:6px}
+.msg-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.msg-name{font-weight:600;font-size:12px}
+.msg-reply-hint{font-size:11px;color:var(--muted-fg);opacity:0;transition:opacity .12s}
+.msg:hover .msg-reply-hint{opacity:1}
 .msg.me .msg-name{color:var(--fg)}
-.msg-text{color:var(--fg)}
-.sys{color:var(--muted-fg);font-size:12px;text-align:center;padding:2px 0}
+.msg-quote{
+  display:flex;align-items:center;gap:6px;margin:2px 0 4px;padding:4px 8px;
+  border-left:2px solid var(--muted-fg);border-radius:0 4px 4px 0;
+  background:var(--muted);font-size:12px;color:var(--muted-fg);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.msg-quote b{color:var(--fg);font-weight:600;flex-shrink:0}
+.msg-quote span{overflow:hidden;text-overflow:ellipsis}
+.msg-text{color:var(--fg);display:block}
+.sys{color:var(--muted-fg);font-size:12px;text-align:center;padding:4px 0}
+.reply-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 12px;border-top:1px solid var(--border);background:var(--muted);
+  font-size:12px;color:var(--muted-fg);
+}
+.reply-bar-info{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-bar-info b{color:var(--fg);font-weight:600}
+.reply-cancel{
+  width:24px;height:24px;border:0;background:transparent;color:var(--muted-fg);
+  border-radius:4px;cursor:pointer;display:grid;place-items:center;flex-shrink:0;
+}
+.reply-cancel:hover{background:var(--border);color:var(--fg)}
 #chatForm{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border)}
 
 /* Join modal */
@@ -223,6 +252,12 @@ aside{
       <span class="badge"><span class="dot warn" id="connDot"></span><span id="conn">connecting…</span></span>
     </div>
     <div id="log"></div>
+    <div class="reply-bar hidden" id="replyBar">
+      <div class="reply-bar-info">Replying to <b id="replyName"></b>: <span id="replyPreview"></span></div>
+      <button type="button" class="reply-cancel" id="cancelReply" title="Cancel reply" aria-label="Cancel reply">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
     <form id="chatForm">
       <input class="input" id="text" maxlength="300" placeholder="Say something…" autocomplete="off">
       <button class="btn btn-primary" id="send">Send</button>
@@ -236,7 +271,7 @@ aside{
 <script>
 (function(){
   var $=function(id){return document.getElementById(id)};
-  var myName=null, myVideo=null, myVideoAt=0, myId='local';
+  var myName=null, myVideo=null, myVideoAt=0, myId='local', replyTo=null;
   var peersMap={}, conns={}, hostConn=null, peer=null, isHost=false, toastTimer=null;
 
   // Room ID in URL
@@ -295,18 +330,71 @@ aside{
     $('status').textContent='Playing muted so your browser allows autoplay — unmute in the player. Live streams stay at the live edge so everyone sees the same moment.';
   }
 
-  function addLine(cls,name,text){
+  function setReplyTarget(target){
+    replyTo=target||null;
+    var prev=$('log').querySelector('.replying-target');
+    if(prev) prev.classList.remove('replying-target');
+    if(replyTo){
+      if(replyTo.el) replyTo.el.classList.add('replying-target');
+      $('replyName').textContent=replyTo.name;
+      $('replyPreview').textContent=replyTo.text;
+      $('replyBar').classList.remove('hidden');
+      $('text').focus();
+    }else{
+      $('replyBar').classList.add('hidden');
+      $('replyName').textContent='';
+      $('replyPreview').textContent='';
+    }
+  }
+
+  function sanitizeReply(r){
+    if(!r||typeof r!=='object'||typeof r.name!=='string'||typeof r.text!=='string') return null;
+    return {
+      id:typeof r.id==='string'?r.id.slice(0,32):'',
+      name:r.name.slice(0,20),
+      text:r.text.slice(0,120)
+    };
+  }
+
+  function addLine(cls,name,text,reply,msgId){
     var log=$('log'), near=log.scrollHeight-log.scrollTop-log.clientHeight<80;
     var d=document.createElement('div');
     if(name){
+      var id=msgId||('m-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,5));
       d.className=cls;
+      d.dataset.msgId=id;
       var av=document.createElement('div'); av.className='avatar';
       av.textContent=name.trim().slice(0,2).toUpperCase();
       var body=document.createElement('div'); body.className='msg-body';
+      var head=document.createElement('div'); head.className='msg-head';
       var b=document.createElement('span'); b.className='msg-name'; b.textContent=name;
+      var hint=document.createElement('span'); hint.className='msg-reply-hint'; hint.textContent='Reply';
+      head.appendChild(b); head.appendChild(hint);
+      body.appendChild(head);
+      if(reply&&reply.name&&reply.text){
+        var q=document.createElement('div'); q.className='msg-quote';
+        var qb=document.createElement('b'); qb.textContent='@'+reply.name;
+        var qt=document.createElement('span'); qt.textContent=reply.text;
+        q.appendChild(qb); q.appendChild(qt);
+        q.addEventListener('click',function(ev){
+          ev.stopPropagation();
+          if(!reply.id) return;
+          var orig=log.querySelector('[data-msg-id="'+reply.id.replace(/"/g,'')+'"]');
+          if(orig){
+            orig.scrollIntoView({behavior:'smooth',block:'center'});
+            orig.classList.add('replying-target');
+            setTimeout(function(){if(!replyTo||replyTo.el!==orig) orig.classList.remove('replying-target');},1200);
+          }
+        });
+        body.appendChild(q);
+      }
       var span=document.createElement('span'); span.className='msg-text'; span.textContent=text;
-      body.appendChild(b); body.appendChild(span);
+      body.appendChild(span);
       d.appendChild(av); d.appendChild(body);
+      d.addEventListener('click',function(){
+        if(!myName) return;
+        setReplyTarget({id:id,name:name,text:text.slice(0,120),el:d});
+      });
     }else{
       d.className=cls;
       d.textContent=text;
@@ -384,8 +472,10 @@ aside{
         syncRoomState();
       } else if(msg.type==='chat'&&typeof msg.text==='string'&&typeof msg.name==='string'){
         var cleanName=msg.name.slice(0,20), cleanText=msg.text.slice(0,300);
-        addLine('msg',cleanName,cleanText);
-        broadcast({type:'chat',from:senderId,name:cleanName,text:cleanText},senderId);
+        var cleanReply=sanitizeReply(msg.reply);
+        var cleanId=typeof msg.id==='string'?msg.id.slice(0,32):undefined;
+        addLine('msg',cleanName,cleanText,cleanReply,cleanId);
+        broadcast({type:'chat',from:senderId,id:cleanId,name:cleanName,text:cleanText,reply:cleanReply},senderId);
       }
     } else {
       if(msg.type==='state'){
@@ -409,7 +499,7 @@ aside{
         }
       } else if(msg.type==='chat'&&typeof msg.text==='string'&&typeof msg.name==='string'){
         if(msg.from!==myId){
-          addLine('msg',msg.name.slice(0,20),msg.text.slice(0,300));
+          addLine('msg',msg.name.slice(0,20),msg.text.slice(0,300),sanitizeReply(msg.reply),typeof msg.id==='string'?msg.id.slice(0,32):undefined);
         }
       }
     }
@@ -452,9 +542,13 @@ aside{
   $('leave').addEventListener('click',function(){
     try{sessionStorage.removeItem('wa-name')}catch(e){}
     sendPresence(null);
+    setReplyTarget(null);
     myName=null; $('log').textContent=''; $('name').value=''; $('me').textContent='';
     $('join').classList.remove('hidden'); $('name').focus();
   });
+
+  $('cancelReply').addEventListener('click',function(){ setReplyTarget(null); });
+  $('text').addEventListener('keydown',function(e){ if(e.key==='Escape'&&replyTo) setReplyTarget(null); });
 
   $('copyLink').addEventListener('click',function(){
     if(navigator.clipboard&&navigator.clipboard.writeText){
@@ -482,11 +576,14 @@ aside{
     var t=$('text').value.trim(); if(!t||!myName) return;
     $('text').value='';
     var clean=t.slice(0,300);
-    addLine('msg me',myName,clean);
+    var msgId='m-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,5);
+    var rep=replyTo?{id:replyTo.id,name:replyTo.name,text:replyTo.text}:null;
+    setReplyTarget(null);
+    addLine('msg me',myName,clean,rep,msgId);
     if(isHost){
-      broadcast({type:'chat',from:myId,name:myName,text:clean},myId);
+      broadcast({type:'chat',from:myId,id:msgId,name:myName,text:clean,reply:rep},myId);
     } else if(hostConn && hostConn.open){
-      hostConn.send({type:'chat',name:myName,text:clean});
+      hostConn.send({type:'chat',id:msgId,name:myName,text:clean,reply:rep});
     }
   });
 
