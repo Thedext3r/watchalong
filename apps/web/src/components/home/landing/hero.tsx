@@ -13,6 +13,7 @@ import {
 } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { usePublicRooms } from "@/hooks/use-public-rooms";
 import { CreateRoomDialog } from "../create-room-dialog";
 import { JoinCodeDialog } from "../join-code-dialog";
 
@@ -87,6 +88,9 @@ export function Hero() {
   const reduce = useReducedMotion();
   const ref = useRef<HTMLElement>(null);
   const [i, setI] = useState(0);
+  const { live } = usePublicRooms();
+  const liveCount = live?.length ?? 0;
+  const watching = live?.reduce((n, r) => n + r.memberCount, 0) ?? 0;
 
   // Pointer parallax
   const rawX = useMotionValue(0);
@@ -158,7 +162,7 @@ export function Hero() {
         <Parallax mx={mx} my={my} depth={1.6} className="grid gap-5">
           <Bubble name="Sam" color="#30d158" text="who's in voice? 🎙️" delay={1.2} />
           <div className="-ml-6">
-            <Bubble name="Ari" color="#ff9f0a" text="mar goblin" delay={1.8} />
+            <Bubble name="Ari" color="#ff9f0a" text="nice be goblin" delay={1.8} />
           </div>
         </Parallax>
       </motion.div>
@@ -175,16 +179,35 @@ export function Hero() {
 
       <motion.div style={{ y: titleY, opacity: titleOpacity, scale: titleScale }} className="relative px-5 text-center">
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <CreateRoomDialog scheduled>
-            <button
-              type="button"
-              className="glass group inline-flex items-center gap-2 rounded-full bg-card/70 py-1.5 pr-3 pl-1.5 text-[13px] font-medium shadow-apple ring-1 ring-black/5 transition-transform hover:scale-[1.02] dark:ring-white/10"
+          {liveCount > 0 ? (
+            // Something is on right now: make jumping in the first thing people see.
+            <a
+              href="#live"
+              className="glass group inline-flex items-center gap-2 rounded-full bg-card/70 py-1.5 pr-3 pl-2.5 text-[13px] font-medium shadow-apple ring-1 ring-black/5 transition-transform hover:scale-[1.02] dark:ring-white/10"
             >
-              <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">New</span>
-              Schedule watch parties ahead of time
-              <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </CreateRoomDialog>
+              <span className="relative flex size-2.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-system-red opacity-75" />
+                <span className="relative inline-flex size-2.5 rounded-full bg-system-red" />
+              </span>
+              <span className="tabular-nums">
+                {liveCount} {liveCount === 1 ? "party" : "parties"} live now
+                {watching > 0 && <span className="text-muted-foreground"> · {watching} watching</span>}
+              </span>
+              <span className="font-semibold text-primary">Join</span>
+              <ChevronRight className="-ml-1 size-3.5 text-primary transition-transform group-hover:translate-x-0.5" />
+            </a>
+          ) : (
+            <CreateRoomDialog scheduled>
+              <button
+                type="button"
+                className="glass group inline-flex items-center gap-2 rounded-full bg-card/70 py-1.5 pr-3 pl-1.5 text-[13px] font-medium shadow-apple ring-1 ring-black/5 transition-transform hover:scale-[1.02] dark:ring-white/10"
+              >
+                <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">New</span>
+                Schedule watch parties ahead of time
+                <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </CreateRoomDialog>
+          )}
         </motion.div>
 
         <h1 className="text-display mx-auto mt-8 max-w-5xl text-[clamp(3.25rem,11vw,9rem)] leading-[0.95]">

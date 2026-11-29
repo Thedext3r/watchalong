@@ -17,12 +17,12 @@ export default function Home() {
       <Nav />
       <main className="-mt-12 flex-1">
         <Hero />
+        <LiveRooms />
         <Showcase />
         <ScrollWords />
         <Story />
         <UseCaseMarquee />
         <TiltTiles />
-        <LiveRooms />
         <FinalCta />
       </main>
       <footer className="border-t border-separator/50">

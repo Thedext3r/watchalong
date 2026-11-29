@@ -11,7 +11,7 @@ const CHAT = [
   { n: "Leo", c: "#0a84ff", t: "rewind it, Sam missed it" },
   { n: "You", c: "#0a84ff", t: "on it", mine: true },
   { n: "Sam", c: "#30d158", t: "W be legit" },
-  { n: "Ari", c: "#ff9f0a", t: "mar goblin" },
+  { n: "Ari", c: "#ff9f0a", t: "nice be goblin" },
 ];
 
 const VOICE = [

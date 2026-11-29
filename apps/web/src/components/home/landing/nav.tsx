@@ -26,9 +26,9 @@ export function Nav() {
         <Logo />
         <nav className="flex items-center gap-1 text-[13px]">
           {[
-            ["#features", "Features"],
-            ["#upcoming", "Upcoming"],
             ["#live", "Live Now"],
+            ["#upcoming", "Upcoming"],
+            ["#features", "Features"],
           ].map(([href, label]) => (
             <Link key={href} href={href} className="hidden rounded-full px-3 py-1.5 text-foreground/80 hover:text-foreground sm:block">
               {label}
