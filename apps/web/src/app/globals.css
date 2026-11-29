@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Apple-inspired design tokens.
+ * Colors follow Apple's system palette (systemBlue, systemGray, label colors),
+ * type uses SF Pro where available with Inter as the cross-platform fallback.
+ */
+
+/*
+ * Fonts live in a regular (non-inline) @theme so they are emitted as real CSS
+ * variables on :root. Never define --font-sans in terms of itself: a
+ * self-referencing variable is invalid and the browser falls back to Times.
+ * SF Pro is used on Apple devices; Inter (loaded by next/font as --font-inter)
+ * covers everyone else.
+ */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font-heading: var(--font-display);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Apple-specific semantic colors */
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
+  --color-label-secondary: var(--label-secondary);
+  --color-label-tertiary: var(--label-tertiary);
+  --color-separator: var(--separator);
+  --color-material: var(--material);
+  --color-grouped: var(--grouped);
+  --color-system-green: var(--system-green);
+  --color-system-red: var(--system-red);
+  --color-system-orange: var(--system-orange);
+  --color-bubble-other: var(--bubble-other);
+
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2.75);
+  --radius-4xl: calc(var(--radius) * 3.5);
+
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+  --shadow-apple: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  --shadow-apple-lg: 0 2px 6px rgb(0 0 0 / 0.04), 0 24px 64px rgb(0 0 0 / 0.12);
+}
+
+:root {
+  --radius: 0.75rem;
+
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: rgb(255 255 255 / 0.92);
+  --popover-foreground: #1d1d1f;
+  --primary: #0071e3;
+  --primary-foreground: #ffffff;
+  --secondary: #e8e8ed;
+  --secondary-foreground: #1d1d1f;
+  --muted: #e8e8ed;
+  --muted-foreground: #6e6e73;
+  --accent: rgb(0 0 0 / 0.05);
+  --accent-foreground: #1d1d1f;
+  --destructive: #ff3b30;
+  --border: rgb(0 0 0 / 0.08);
+  --input: rgb(0 0 0 / 0.1);
+  --ring: rgb(0 113 227 / 0.45);
+
+  --fill: rgb(120 120 128 / 0.12);
+  --fill-strong: rgb(120 120 128 / 0.2);
+  --label-secondary: rgb(60 60 67 / 0.6);
+  --label-tertiary: rgb(60 60 67 / 0.3);
+  --separator: rgb(60 60 67 / 0.18);
+  --material: rgb(255 255 255 / 0.72);
+  --grouped: #ffffff;
+  --system-green: #34c759;
+  --system-red: #ff3b30;
+  --system-orange: #ff9500;
+  --bubble-other: #e9e9eb;
+}
+
+.dark {
+  --background: #000000;
+  --foreground: #f5f5f7;
+  --card: #1c1c1e;
+  --card-foreground: #f5f5f7;
+  --popover: rgb(44 44 46 / 0.92);
+  --popover-foreground: #f5f5f7;
+  --primary: #0a84ff;
+  --primary-foreground: #ffffff;
+  --secondary: #2c2c2e;
+  --secondary-foreground: #f5f5f7;
+  --muted: #2c2c2e;
+  --muted-foreground: #98989d;
+  --accent: rgb(255 255 255 / 0.08);
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff453a;
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: rgb(10 132 255 / 0.5);
+
+  --fill: rgb(118 118 128 / 0.24);
+  --fill-strong: rgb(118 118 128 / 0.36);
+  --label-secondary: rgb(235 235 245 / 0.6);
+  --label-tertiary: rgb(235 235 245 / 0.3);
+  --separator: rgb(84 84 88 / 0.6);
+  --material: rgb(28 28 30 / 0.72);
+  --grouped: #1c1c1e;
+  --system-green: #30d158;
+  --system-red: #ff453a;
+  --system-orange: #ff9f0a;
+  --bubble-other: #26252a;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv11", "ss01";
+  }
+  body {
+    @apply bg-background text-foreground;
+    letter-spacing: -0.011em;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+}
+
+/* Frosted glass, like macOS/iOS bars and sheets. */
+@utility glass {
+  background-color: var(--material);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* Dark glass used on top of video regardless of theme. */
+@utility glass-dark {
+  background-color: rgb(30 30 32 / 0.55);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+}
+
+@utility text-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+  font-weight: 600;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-strong) transparent;
+}
+
+/* Floating emoji reactions over the player */
+@keyframes float-up {
+  0% { transform: translateY(0) scale(0.5); opacity: 0; }
+  12% { transform: translateY(-14px) scale(1.15); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(-240px) scale(1); opacity: 0; }
+}
+
+@utility animate-float-up {
+  animation: float-up 3s var(--ease-apple) forwards;
+}
+
+@keyframes rise-in {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@utility animate-rise-in {
+  animation: rise-in 0.7s var(--ease-apple) both;
+}
+
+@keyframes bubble-in {
+  from { transform: scale(0.92) translateY(6px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@utility animate-bubble-in {
+  animation: bubble-in 0.35s var(--ease-apple) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-up { animation-duration: 1.5s; }
+  .animate-rise-in, .animate-bubble-in { animation: none; }
+}

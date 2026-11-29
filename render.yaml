@@ -1,0 +1,15 @@
+# Render Blueprint for the realtime server (free plan).
+# Free instances sleep after ~15 min without traffic and take ~30s to wake.
+services:
+  - type: web
+    name: watchalong-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace=@watchalong/server
+    startCommand: npm start --workspace=@watchalong/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.1"
+      - key: CLIENT_ORIGIN
+        sync: false # e.g. https://your-app.vercel.app (comma-separate several)

@@ -1,0 +1,250 @@
+// Shared protocol between the Watchalong web app and the realtime server.
+// Everything here must stay runtime-agnostic (browser + Node).
+
+export const LIMITS = {
+  nameMin: 2,
+  nameMax: 24,
+  roomNameMax: 48,
+  passwordMax: 64,
+  chatMax: 500,
+  chatHistory: 150,
+  queueMax: 100,
+  membersMax: 50,
+  /** WebRTC mesh: every voice participant connects to every other one. */
+  voiceMax: 12,
+  replyPreview: 140,
+} as const;
+
+/** Unambiguous lowercase alphabet for short, shareable room codes. */
+export const ROOM_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+export const ROOM_CODE_LENGTH = 6;
+export const ROOM_CODE_RE = /^[a-z0-9]{4,16}$/;
+
+export const REACTIONS = ["❤️", "😂", "😮", "🔥", "👏", "😢", "🎉", "💀"] as const;
+export type ReactionEmoji = (typeof REACTIONS)[number];
+
+export type Role = "host" | "mod" | "viewer";
+export type Visibility = "public" | "private";
+/** Who may control playback and the queue. */
+export type ControlMode = "everyone" | "staff";
+/** Who may talk in voice chat. Everyone else can still listen. */
+export type VoiceMode = "everyone" | "speakers";
+
+export interface Member {
+  /** Public, non-secret member id. */
+  id: string;
+  name: string;
+  color: string;
+  role: Role;
+  joinedAt: number;
+  online: boolean;
+  /** Extra roles the host can grant on top of `role`. */
+  chatMod: boolean;
+  speaker: boolean;
+  /** Muted in text chat by a moderator. */
+  chatMuted: boolean;
+  /** Voice state. */
+  inVoice: boolean;
+  micMuted: boolean;
+  handRaised: boolean;
+}
+
+export interface VideoInfo {
+  videoId: string;
+  title: string;
+  author: string;
+  thumbnail: string;
+}
+
+export interface QueueItem extends VideoInfo {
+  qid: string;
+  addedBy: string;
+  addedByName: string;
+  addedAt: number;
+  votes: string[];
+}
+
+export interface PlaybackState {
+  video: VideoInfo | null;
+  playing: boolean;
+  /** Position in seconds at `updatedAt`. */
+  position: number;
+  /** Server epoch ms when `position` was sampled. */
+  updatedAt: number;
+  /** Increments every time a new video is loaded. */
+  loadId: number;
+}
+
+export type ChatKind = "chat" | "me" | "system";
+
+export interface ReplyRef {
+  id: string;
+  memberId: string | null;
+  name: string;
+  /** Truncated copy of the original text, so the quote survives history trimming. */
+  text: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  kind: ChatKind;
+  memberId: string | null;
+  name: string;
+  color: string;
+  text: string;
+  ts: number;
+  replyTo?: ReplyRef;
+  deleted?: boolean;
+}
+
+export interface RoomSettings {
+  name: string;
+  visibility: Visibility;
+  hasPassword: boolean;
+  controls: ControlMode;
+  voice: VoiceMode;
+}
+
+export interface RoomSnapshot {
+  id: string;
+  settings: RoomSettings;
+  members: Member[];
+  queue: QueueItem[];
+  playback: PlaybackState;
+  messages: ChatMessage[];
+}
+
+/** Public listing entry, served over HTTP. */
+export interface RoomSummary {
+  id: string;
+  name: string;
+  visibility: Visibility;
+  hasPassword: boolean;
+  memberCount: number;
+  nowPlaying: VideoInfo | null;
+  createdAt: number;
+}
+
+export type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) => void;
+
+export interface JoinPayload {
+  roomId: string;
+  name: string;
+  password?: string;
+}
+
+export interface SettingsPayload {
+  name?: string;
+  visibility?: Visibility;
+  controls?: ControlMode;
+  voice?: VoiceMode;
+  /** `null` removes the password. */
+  password?: string | null;
+}
+
+export interface ClientToServerEvents {
+  "time:sync": (ack: (serverNow: number) => void) => void;
+  "room:join": (p: JoinPayload, ack: Ack<{ selfId: string; snapshot: RoomSnapshot }>) => void;
+  "room:leave": () => void;
+  "room:settings": (p: SettingsPayload, ack: Ack) => void;
+  "chat:send": (p: { text: string; kind?: "chat" | "me"; replyTo?: string }, ack: Ack) => void;
+  "chat:delete": (p: { messageId: string }) => void;
+  "chat:typing": (typing: boolean) => void;
+  "reaction:send": (emoji: string) => void;
+  "player:load": (p: { url: string }, ack: Ack) => void;
+  "player:play": (p: { position: number }) => void;
+  "player:pause": (p: { position: number }) => void;
+  "player:seek": (p: { position: number }) => void;
+  "player:ended": (p: { loadId: number }) => void;
+  "queue:add": (p: { url: string }, ack: Ack) => void;
+  "queue:remove": (p: { qid: string }) => void;
+  "queue:vote": (p: { qid: string }) => void;
+  "queue:playNow": (p: { qid: string }) => void;
+  "queue:skip": () => void;
+  "queue:clear": () => void;
+  "member:kick": (p: { memberId: string }) => void;
+  "member:role": (p: { memberId: string; role: "mod" | "viewer" }) => void;
+  "member:transferHost": (p: { memberId: string }) => void;
+  "member:grant": (p: { memberId: string; chatMod?: boolean; speaker?: boolean }) => void;
+  "member:chatMute": (p: { memberId: string; muted: boolean }) => void;
+  "voice:join": (ack: Ack<{ peers: string[] }>) => void;
+  "voice:leave": () => void;
+  "voice:signal": (p: { to: string; data: VoiceSignal }) => void;
+  "voice:mute": (muted: boolean) => void;
+  "voice:hand": (raised: boolean) => void;
+}
+
+/** WebRTC signaling payloads relayed by the server between two voice participants. */
+export type VoiceSignal =
+  | { type: "offer" | "answer"; sdp: string }
+  | { type: "candidate"; candidate: RTCIceCandidateInitLike };
+
+/** Structural copy of RTCIceCandidateInit so this file stays DOM-free. */
+export interface RTCIceCandidateInitLike {
+  candidate?: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+  usernameFragment?: string | null;
+}
+
+export interface ServerToClientEvents {
+  "room:settings": (s: RoomSettings) => void;
+  "room:members": (m: Member[]) => void;
+  "room:queue": (q: QueueItem[]) => void;
+  "room:playback": (p: PlaybackState) => void;
+  "room:kicked": () => void;
+  "room:closed": (reason: string) => void;
+  "chat:message": (m: ChatMessage) => void;
+  "chat:typing": (memberIds: string[]) => void;
+  "chat:deleted": (messageId: string) => void;
+  "voice:signal": (p: { from: string; data: VoiceSignal }) => void;
+  reaction: (r: { emoji: string; memberId: string; id: string }) => void;
+  "server:notice": (n: { level: "info" | "error"; text: string }) => void;
+}
+
+/** Extract an 11-char YouTube video id from a URL or raw id. */
+export function parseYouTubeId(input: string): string | null {
+  const s = (input || "").trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    const host = u.hostname.replace(/^(www\.|m\.|music\.)/, "");
+    if (host === "youtu.be") {
+      const id = u.pathname.slice(1, 12);
+      return /^[\w-]{11}$/.test(id) ? id : null;
+    }
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      const v = u.searchParams.get("v");
+      if (v && /^[\w-]{11}/.test(v)) return v.slice(0, 11);
+      const m = u.pathname.match(/^\/(?:live|embed|shorts|v)\/([\w-]{11})/);
+      if (m) return m[1];
+    }
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
+
+/** Expected playback position (seconds) at a given server time. */
+export function expectedPosition(p: PlaybackState, serverNow: number): number {
+  if (!p.playing) return p.position;
+  return p.position + Math.max(0, serverNow - p.updatedAt) / 1000;
+}
+
+export function canControl(role: Role, mode: ControlMode): boolean {
+  return mode === "everyone" || role === "host" || role === "mod";
+}
+
+export function isStaff(role: Role): boolean {
+  return role === "host" || role === "mod";
+}
+
+/** Host, moderators and chat moderators can delete messages and mute people in chat. */
+export function canModerateChat(m: Pick<Member, "role" | "chatMod">): boolean {
+  return isStaff(m.role) || m.chatMod;
+}
+
+/** Whether this member's microphone is allowed to be heard. */
+export function canSpeak(m: Pick<Member, "role" | "speaker">, mode: VoiceMode): boolean {
+  return mode === "everyone" || isStaff(m.role) || m.speaker;
+}
