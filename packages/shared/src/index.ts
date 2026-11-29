@@ -21,6 +21,8 @@ export const ROOM_CODE_LENGTH = 6;
 export const ROOM_CODE_RE = /^[a-z0-9]{4,16}$/;
 
 export const REACTIONS = ["❤️", "😂", "😮", "🔥", "👏", "😢", "🎉", "💀"] as const;
+/** Apple Messages-style Tapbacks on chat messages. One per person per message. */
+export const TAPBACKS = ["❤️", "👍", "👎", "😂", "‼️", "❓"] as const;
 export type ReactionEmoji = (typeof REACTIONS)[number];
 
 export type Role = "host" | "mod" | "viewer";
@@ -100,7 +102,20 @@ export interface ChatMessage {
   ts: number;
   replyTo?: ReplyRef;
   deleted?: boolean;
+  /** Tapbacks: emoji -> member ids who chose it. */
+  reactions?: Record<string, string[]>;
 }
+
+/** A watch party planned for a set time. Before `startedAt` the room is a lobby. */
+export interface Schedule {
+  at: number;
+  /** Optional video that starts automatically at `at`. */
+  video: VideoInfo | null;
+  startedAt: number | null;
+}
+
+/** Scheduling window accepted by the server. */
+export const SCHEDULE_MAX_DAYS = 30;
 
 export interface RoomSettings {
   name: string;
@@ -108,6 +123,7 @@ export interface RoomSettings {
   hasPassword: boolean;
   controls: ControlMode;
   voice: VoiceMode;
+  schedule: Schedule | null;
 }
 
 export interface RoomSnapshot {
@@ -128,6 +144,7 @@ export interface RoomSummary {
   memberCount: number;
   nowPlaying: VideoInfo | null;
   createdAt: number;
+  schedule: Schedule | null;
 }
 
 export type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) => void;
@@ -151,9 +168,13 @@ export interface ClientToServerEvents {
   "time:sync": (ack: (serverNow: number) => void) => void;
   "room:join": (p: JoinPayload, ack: Ack<{ selfId: string; snapshot: RoomSnapshot }>) => void;
   "room:leave": () => void;
+  /** Host only: start a scheduled party now instead of waiting. */
+  "room:start": (ack: Ack) => void;
   "room:settings": (p: SettingsPayload, ack: Ack) => void;
   "chat:send": (p: { text: string; kind?: "chat" | "me"; replyTo?: string }, ack: Ack) => void;
   "chat:delete": (p: { messageId: string }) => void;
+  /** Toggle a Tapback; picking a different one replaces yours. */
+  "chat:tapback": (p: { messageId: string; emoji: string }) => void;
   "chat:typing": (typing: boolean) => void;
   "reaction:send": (emoji: string) => void;
   "player:load": (p: { url: string }, ack: Ack) => void;
@@ -203,6 +224,7 @@ export interface ServerToClientEvents {
   "chat:message": (m: ChatMessage) => void;
   "chat:typing": (memberIds: string[]) => void;
   "chat:deleted": (messageId: string) => void;
+  "chat:tapbacks": (p: { messageId: string; reactions: Record<string, string[]> }) => void;
   "voice:signal": (p: { from: string; data: VoiceSignal }) => void;
   reaction: (r: { emoji: string; memberId: string; id: string }) => void;
   "server:notice": (n: { level: "info" | "error"; text: string }) => void;

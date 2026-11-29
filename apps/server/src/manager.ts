@@ -1,5 +1,6 @@
-import { LIMITS, type RoomSummary, type Visibility } from "@watchalong/shared";
+import { LIMITS, type RoomSummary, type VideoInfo, type Visibility } from "@watchalong/shared";
 import { Room, RoomError } from "./room.js";
+import type { RoomStore } from "./store.js";
 import { hashPassword, roomCode } from "./util.js";
 
 export interface ManagerOptions {
@@ -7,12 +8,16 @@ export interface ManagerOptions {
   maxRooms: number;
   /** How long a room may sit with nobody connected before it is deleted. */
   emptyTtlMs: number;
+  store: RoomStore;
 }
 
+/** A started scheduled party stays around this long even if nobody is in it yet. */
+const STARTED_GRACE_MS = 2 * 3600_000;
+
 /**
- * In-memory room registry. A single instance is plenty for free-tier hosting.
- * To run several instances later, replace this with a Redis-backed store and add
- * the Socket.IO Redis adapter with sticky sessions.
+ * In-memory room registry. Scheduled parties are also written to the store so they
+ * survive restarts (the free host sleeps when idle). To run several instances later,
+ * move all room state into Redis and add the Socket.IO Redis adapter with sticky sessions.
  */
 export class RoomManager {
   private rooms = new Map<string, Room>();
@@ -22,29 +27,75 @@ export class RoomManager {
     return this.rooms.size;
   }
 
+  get durable() {
+    return this.opts.store.durable;
+  }
+
   get(id: string): Room | undefined {
     return this.rooms.get(id);
   }
 
-  async create(input: { name: string; visibility: Visibility; password?: string }): Promise<Room> {
+  async create(input: {
+    name: string;
+    visibility: Visibility;
+    password?: string;
+    ownerKey?: string;
+    scheduledAt?: number;
+    scheduledVideo?: VideoInfo | null;
+  }): Promise<Room> {
     if (this.rooms.size >= this.opts.maxRooms) throw new RoomError("The server is at capacity. Try again soon.");
     let id = roomCode();
     while (this.rooms.has(id)) id = roomCode();
     const room = new Room({
       id,
-      name: input.name.slice(0, LIMITS.roomNameMax) || "Watch party",
+      name: input.name.slice(0, LIMITS.roomNameMax) || "Watch Party",
       visibility: input.visibility,
       passwordHash: input.password ? await hashPassword(input.password) : null,
+      ownerKey: input.ownerKey ?? null,
+      scheduledAt: input.scheduledAt ?? null,
+      scheduledVideo: input.scheduledVideo ?? null,
     });
     this.rooms.set(id, room);
+    await this.persist(room);
     return room;
   }
 
+  /** Save scheduled rooms; instant rooms live only in memory. */
+  async persist(room: Room) {
+    if (room.scheduledAt === null) return;
+    try {
+      await this.opts.store.save(room.record());
+    } catch (e) {
+      console.error("store save failed", e);
+    }
+  }
+
+  /** Bring scheduled parties back after a restart. */
+  async hydrate() {
+    try {
+      const records = await this.opts.store.loadAll();
+      for (const r of records) if (!this.rooms.has(r.id)) this.rooms.set(r.id, Room.fromRecord(r));
+      if (records.length) console.log(`restored ${records.length} scheduled ${records.length === 1 ? "party" : "parties"}`);
+    } catch (e) {
+      console.error("store load failed", e);
+    }
+  }
+
+  /** Public rooms with people in them right now. */
   listPublic(limit = 50): RoomSummary[] {
     return [...this.rooms.values()]
-      .filter((r) => r.visibility === "public" && !r.passwordHash && r.onlineCount > 0)
+      .filter((r) => r.visibility === "public" && !r.passwordHash && !r.upcoming && r.onlineCount > 0)
       .map((r) => r.summary())
       .sort((a, b) => b.memberCount - a.memberCount || b.createdAt - a.createdAt)
+      .slice(0, limit);
+  }
+
+  /** Public parties that haven't started yet, soonest first. */
+  listUpcoming(limit = 20): RoomSummary[] {
+    return [...this.rooms.values()]
+      .filter((r) => r.visibility === "public" && !r.passwordHash && r.upcoming)
+      .map((r) => r.summary())
+      .sort((a, b) => a.schedule!.at - b.schedule!.at)
       .slice(0, limit);
   }
 
@@ -56,9 +107,12 @@ export class RoomManager {
   sweep(now = Date.now()): string[] {
     const gone: string[] = [];
     for (const [id, r] of this.rooms) {
+      if (r.upcoming) continue;
+      if (r.startedAt !== null && now - r.startedAt < STARTED_GRACE_MS) continue;
       if (r.emptySince !== null && now - r.emptySince > this.opts.emptyTtlMs) {
         this.rooms.delete(id);
         gone.push(id);
+        if (r.scheduledAt !== null) this.opts.store.delete(id).catch((e) => console.error("store delete failed", e));
       }
     }
     return gone;

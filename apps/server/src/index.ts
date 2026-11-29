@@ -1,11 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { LIMITS, ROOM_CODE_RE } from "@watchalong/shared";
+import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseYouTubeId } from "@watchalong/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { registerHandlers, type IO } from "./handlers.js";
 import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
+import { createStore } from "./store.js";
 import { RateLimiter, cleanText } from "./util.js";
+import { VideoError, fetchVideoInfo } from "./youtube.js";
 
 const PORT = Number(process.env.PORT) || 4000;
 /** Comma-separated list of allowed web origins, e.g. https://watchalong.vercel.app */
@@ -14,9 +16,11 @@ const ORIGINS = (process.env.CLIENT_ORIGIN || "http://localhost:3000")
   .map((s) => s.trim())
   .filter(Boolean);
 
+const store = createStore();
 const rooms = new RoomManager({
   maxRooms: Number(process.env.MAX_ROOMS) || 500,
   emptyTtlMs: 10 * 60_000,
+  store,
 });
 const createLimiter = new RateLimiter(5, 5 / 60);
 
@@ -24,6 +28,10 @@ const createSchema = z.object({
   name: z.string().max(200),
   visibility: z.enum(["public", "private"]),
   password: z.string().max(LIMITS.passwordMax).optional(),
+  /** The creator's secret client key, so they always get host in their own room. */
+  ownerKey: z.string().regex(/^[\w-]{16,64}$/).optional(),
+  scheduledAt: z.number().int().optional(),
+  videoUrl: z.string().max(500).optional(),
 });
 
 function corsHeaders(req: IncomingMessage): Record<string, string> {
@@ -73,10 +81,15 @@ const http = createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return send(req, res, 200, { ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) });
+      return send(req, res, 200, {
+        ok: true,
+        rooms: rooms.size,
+        durable: rooms.durable,
+        uptime: Math.round(process.uptime()),
+      });
     }
     if (req.method === "GET" && url.pathname === "/api/rooms") {
-      return send(req, res, 200, { rooms: rooms.listPublic() });
+      return send(req, res, 200, { rooms: rooms.listPublic(), upcoming: rooms.listUpcoming() });
     }
     const m = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (req.method === "GET" && m) {
@@ -87,10 +100,31 @@ const http = createServer(async (req, res) => {
       if (!createLimiter.take(clientIp(req))) return send(req, res, 429, { error: "Too many rooms created. Wait a minute." });
       const body = createSchema.safeParse(await readJson(req));
       if (!body.success) return send(req, res, 400, { error: "Invalid room details." });
+      const { scheduledAt, videoUrl } = body.data;
+      if (scheduledAt !== undefined) {
+        const now = Date.now();
+        if (scheduledAt < now + 60_000) return send(req, res, 400, { error: "Pick a start time at least a minute from now." });
+        if (scheduledAt > now + SCHEDULE_MAX_DAYS * 86400_000)
+          return send(req, res, 400, { error: `Parties can be scheduled up to ${SCHEDULE_MAX_DAYS} days ahead.` });
+      }
+      let scheduledVideo = null;
+      if (videoUrl) {
+        const vid = parseYouTubeId(videoUrl);
+        if (!vid) return send(req, res, 400, { error: "That doesn't look like a YouTube link." });
+        try {
+          scheduledVideo = await fetchVideoInfo(vid);
+        } catch (e) {
+          if (e instanceof VideoError) return send(req, res, 400, { error: e.message });
+          throw e;
+        }
+      }
       const room = await rooms.create({
         name: cleanText(body.data.name, LIMITS.roomNameMax),
         visibility: body.data.visibility,
         password: body.data.password || undefined,
+        ownerKey: body.data.ownerKey,
+        scheduledAt,
+        scheduledVideo,
       });
       return send(req, res, 201, { id: room.id });
     }
@@ -119,8 +153,13 @@ io.use((socket, next) => {
 
 const stop = registerHandlers(io, rooms);
 
+await rooms.hydrate();
 http.listen(PORT, () => {
-  console.log(`Couch server listening on :${PORT} (origins: ${ORIGINS.join(", ")})`);
+  console.log(
+    `Couch server listening on :${PORT} (origins: ${ORIGINS.join(", ")}; scheduled parties ${
+      store.durable ? "saved to Upstash" : "kept in memory only"
+    })`,
+  );
 });
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

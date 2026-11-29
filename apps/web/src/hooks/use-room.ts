@@ -31,7 +31,10 @@ export interface FloatingReaction {
   id: string;
   emoji: string;
   name: string;
+  /** Offset in px from the right edge, inside the reaction lane. */
   x: number;
+  /** Sideways drift in px over the reaction's lifetime. */
+  sway: number;
 }
 
 export interface RoomState {
@@ -150,6 +153,9 @@ export function useRoom(roomId: string) {
       setState((s) => (s ? { ...s, messages: [...s.messages.slice(-199), m] } : s)),
     );
     socket.on("chat:typing", (typing) => setState((s) => (s ? { ...s, typing } : s)));
+    socket.on("chat:tapbacks", ({ messageId, reactions }) =>
+      setState((s) => (s ? { ...s, messages: s.messages.map((m) => (m.id === messageId ? { ...m, reactions } : m)) } : s)),
+    );
     socket.on("chat:deleted", (id) =>
       setState((s) =>
         s
@@ -157,7 +163,7 @@ export function useRoom(roomId: string) {
               ...s,
               messages: s.messages.map((m) =>
                 m.id === id
-                  ? { ...m, deleted: true, text: "", replyTo: undefined }
+                  ? { ...m, deleted: true, text: "", replyTo: undefined, reactions: undefined }
                   : m.replyTo?.id === id
                     ? { ...m, replyTo: { ...m.replyTo, text: "" } }
                     : m,
@@ -168,7 +174,8 @@ export function useRoom(roomId: string) {
     );
     socket.on("reaction", (r) => {
       const name = membersRef.current.find((m) => m.id === r.memberId)?.name ?? "";
-      const item = { id: r.id, emoji: r.emoji, name, x: 8 + Math.random() * 84 };
+      // Spread bursts across the right-hand lane and give each its own drift.
+      const item = { id: r.id, emoji: r.emoji, name, x: Math.round(Math.random() * 56), sway: Math.round((Math.random() - 0.5) * 48) };
       setReactions((list) => [...list.slice(-30), item]);
       setTimeout(() => setReactions((list) => list.filter((x) => x.id !== item.id)), 3200);
     });
@@ -252,6 +259,7 @@ export function useRoom(roomId: string) {
       sendChat: (text: string, kind: "chat" | "me" = "chat", replyTo?: string) =>
         withAck(t()?.emitWithAck("chat:send", { text, kind, replyTo })),
       deleteMessage: (messageId: string) => s()?.emit("chat:delete", { messageId }),
+      tapback: (messageId: string, emoji: string) => s()?.emit("chat:tapback", { messageId, emoji }),
       grant: (memberId: string, g: { chatMod?: boolean; speaker?: boolean }) => s()?.emit("member:grant", { memberId, ...g }),
       chatMute: (memberId: string, muted: boolean) => s()?.emit("member:chatMute", { memberId, muted }),
       setTyping: (typing: boolean) => s()?.emit("chat:typing", typing),
@@ -272,6 +280,7 @@ export function useRoom(roomId: string) {
       setRole: (memberId: string, role: "mod" | "viewer") => s()?.emit("member:role", { memberId, role }),
       transferHost: (memberId: string) => s()?.emit("member:transferHost", { memberId }),
       updateSettings: (p: SettingsPayload) => withAck(t()?.emitWithAck("room:settings", p)),
+      startParty: () => withAck(t()?.emitWithAck("room:start")),
     };
   }, []);
 

@@ -15,10 +15,12 @@ import {
   type RoomSettings,
   type RoomSnapshot,
   type RoomSummary,
+  type Schedule,
   type VideoInfo,
   type Visibility,
   type VoiceMode,
 } from "@watchalong/shared";
+import type { RoomRecord } from "./store.js";
 import { pickColor, uid } from "./util.js";
 
 /** An error whose message is safe to show to the user. */
@@ -36,14 +38,27 @@ export interface RoomInit {
   name: string;
   visibility: Visibility;
   passwordHash: string | null;
+  /** Secret client key of the creator; they get host whenever they're in the room. */
+  ownerKey?: string | null;
+  scheduledAt?: number | null;
+  scheduledVideo?: VideoInfo | null;
+  startedAt?: number | null;
+  createdAt?: number;
+  controls?: ControlMode;
+  voice?: VoiceMode;
 }
 
 export class Room {
   readonly id: string;
-  readonly createdAt = Date.now();
+  readonly createdAt: number;
+  readonly ownerKey: string | null;
+  scheduledAt: number | null;
+  scheduledVideo: VideoInfo | null;
+  startedAt: number | null;
   name: string;
   visibility: Visibility;
-  controls: ControlMode = "everyone";
+  /** Only the host (and moderators they appoint) add and control videos by default. */
+  controls: ControlMode = "staff";
   voice: VoiceMode = "speakers";
   passwordHash: string | null;
 
@@ -64,6 +79,73 @@ export class Room {
     this.name = init.name;
     this.visibility = init.visibility;
     this.passwordHash = init.passwordHash;
+    this.ownerKey = init.ownerKey ?? null;
+    this.scheduledAt = init.scheduledAt ?? null;
+    this.scheduledVideo = init.scheduledVideo ?? null;
+    this.startedAt = init.startedAt ?? null;
+    this.createdAt = init.createdAt ?? Date.now();
+    if (init.controls) this.controls = init.controls;
+    if (init.voice) this.voice = init.voice;
+    // A party that already started before a restart picks up where it would be now.
+    if (this.startedAt !== null) this.startPlayback(this.startedAt);
+  }
+
+  static fromRecord(r: RoomRecord): Room {
+    return new Room(r);
+  }
+
+  record(): RoomRecord {
+    return {
+      id: this.id,
+      name: this.name,
+      visibility: this.visibility,
+      passwordHash: this.passwordHash,
+      controls: this.controls,
+      voice: this.voice,
+      ownerKey: this.ownerKey,
+      createdAt: this.createdAt,
+      scheduledAt: this.scheduledAt,
+      scheduledVideo: this.scheduledVideo,
+      startedAt: this.startedAt,
+    };
+  }
+
+  // ---------- scheduling ----------
+
+  /** Scheduled and not started yet: the room is a lobby. */
+  get upcoming() {
+    return this.scheduledAt !== null && this.startedAt === null;
+  }
+
+  /** Due to start (the scheduler calls this regularly). */
+  isDue(now = Date.now()) {
+    return this.upcoming && this.scheduledAt! <= now;
+  }
+
+  /**
+   * Start the party. On schedule, the clock counts from the scheduled time so late
+   * arrivals join in progress; started early by the host, it counts from now.
+   */
+  start(actorId: string | null, now = Date.now()) {
+    if (actorId !== null && this.members.get(actorId)?.role !== "host") throw new RoomError("Only the host can start the party.");
+    if (!this.upcoming) throw new RoomError("This party has already started.");
+    const at = actorId === null ? Math.min(now, this.scheduledAt!) : now;
+    this.startedAt = at;
+    this.startPlayback(at);
+  }
+
+  private startPlayback(at: number) {
+    if (this.playback.video) return;
+    const v = this.scheduledVideo ?? this.queue.shift() ?? null;
+    if (!v) return;
+    const { videoId, title, author, thumbnail } = v;
+    this.playback = {
+      video: { videoId, title, author, thumbnail },
+      playing: true,
+      position: 0,
+      updatedAt: at,
+      loadId: this.playback.loadId + 1,
+    };
   }
 
   // ---------- membership ----------
@@ -104,6 +186,7 @@ export class Room {
       existing.online = true;
       existing.name = name;
       this.emptySince = null;
+      this.reclaimHostIfOwner(existing);
       return { member: existing, isNew: false };
     }
 
@@ -130,7 +213,16 @@ export class Room {
     this.members.set(member.id, member);
     this.byClient.set(clientKey, member.id);
     this.emptySince = null;
+    this.reclaimHostIfOwner(member);
     return { member, isNew: true };
+  }
+
+  /** The room's creator always gets host back when they (re)join; a stand-in host becomes a moderator. */
+  private reclaimHostIfOwner(m: InternalMember) {
+    if (!this.ownerKey || m.clientKey !== this.ownerKey || m.role === "host") return;
+    for (const other of this.members.values()) if (other.role === "host") other.role = "mod";
+    m.role = "host";
+    this.syncVoicePermissions();
   }
 
   /** Detach a socket. Returns true when the member has no sockets left. */
@@ -280,6 +372,7 @@ export class Room {
 
   load(actorId: string, video: VideoInfo) {
     this.requireControl(actorId);
+    if (this.upcoming) throw new RoomError("The party hasn't started yet. Add videos to Up Next for now.");
     this.setVideo(video);
   }
 
@@ -380,7 +473,7 @@ export class Room {
 
   /** Nothing playing yet? Start the first queued item right away. */
   autostartIfIdle(): boolean {
-    if (this.playback.video || this.queue.length === 0) return false;
+    if (this.upcoming || this.playback.video || this.queue.length === 0) return false;
     this.advance();
     return true;
   }
@@ -403,6 +496,7 @@ export class Room {
 
   playNow(actorId: string, qid: string) {
     this.requireControl(actorId);
+    if (this.upcoming) throw new RoomError("The party hasn't started yet.");
     const idx = this.queue.findIndex((q) => q.qid === qid);
     if (idx < 0) return;
     const [item] = this.queue.splice(idx, 1);
@@ -492,6 +586,26 @@ export class Room {
     return msg;
   }
 
+  /**
+   * Toggle a Tapback on a message. Each person has at most one per message:
+   * choosing the same one removes it, choosing another replaces it.
+   */
+  tapback(actorId: string, messageId: string, emoji: string): Record<string, string[]> | null {
+    this.requireMember(actorId);
+    const msg = this.messages.find((x) => x.id === messageId);
+    if (!msg || msg.deleted || msg.kind === "system") return null;
+    const r: Record<string, string[]> = {};
+    let hadSame = false;
+    for (const [e, ids] of Object.entries(msg.reactions ?? {})) {
+      if (e === emoji && ids.includes(actorId)) hadSame = true;
+      const rest = ids.filter((id) => id !== actorId);
+      if (rest.length) r[e] = rest;
+    }
+    if (!hadSame) r[emoji] = [...(r[emoji] ?? []), actorId];
+    msg.reactions = r;
+    return r;
+  }
+
   /** Delete a message: your own, or anyone's if you moderate chat. */
   deleteMessage(actorId: string, messageId: string): boolean {
     const actor = this.requireMember(actorId);
@@ -501,6 +615,7 @@ export class Room {
     msg.deleted = true;
     msg.text = "";
     msg.replyTo = undefined;
+    msg.reactions = undefined;
     // Quotes of the deleted message shouldn't keep its text either.
     for (const x of this.messages) if (x.replyTo?.id === messageId) x.replyTo = { ...x.replyTo, text: "" };
     return true;
@@ -541,7 +656,12 @@ export class Room {
       hasPassword: !!this.passwordHash,
       controls: this.controls,
       voice: this.voice,
+      schedule: this.schedule(),
     };
+  }
+
+  schedule(): Schedule | null {
+    return this.scheduledAt === null ? null : { at: this.scheduledAt, video: this.scheduledVideo, startedAt: this.startedAt };
   }
 
   publicMembers(): Member[] {
@@ -565,7 +685,7 @@ export class Room {
       members: this.publicMembers(),
       queue: this.queueView(),
       playback: this.playbackView(),
-      messages: this.messages.slice(-100).map((m) => ({ ...m })),
+      messages: this.messages.slice(-100).map((m) => ({ ...m, reactions: m.reactions && { ...m.reactions } })),
     };
   }
 
@@ -578,6 +698,7 @@ export class Room {
       memberCount: this.onlineCount,
       nowPlaying: this.playback.video,
       createdAt: this.createdAt,
+      schedule: this.schedule(),
     };
   }
 }

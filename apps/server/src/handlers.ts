@@ -1,4 +1,4 @@
-import { LIMITS, REACTIONS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
+import { LIMITS, REACTIONS, TAPBACKS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 import type { RoomManager } from "./manager.js";
@@ -39,6 +39,7 @@ const schemas = {
     replyTo: z.string().max(32).optional(),
   }),
   messageId: z.object({ messageId: z.string().max(32) }),
+  tapback: z.object({ messageId: z.string().max(32), emoji: z.string().max(8) }),
   grant: z.object({ memberId: z.string().max(32), chatMod: z.boolean().optional(), speaker: z.boolean().optional() }),
   chatMute: z.object({ memberId: z.string().max(32), muted: z.boolean() }),
   signal: z.object({
@@ -79,6 +80,15 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   const emitQueue = (room: Room) => io.to(room.id).emit("room:queue", room.queueView());
   const emitPlayback = (room: Room) => io.to(room.id).emit("room:playback", room.playbackView());
   const emitSystem = (room: Room, text: string) => io.to(room.id).emit("chat:message", room.system(text));
+
+  /** Tell everyone a scheduled party just went live, and save the new state. */
+  async function announceStart(room: Room) {
+    io.to(room.id).emit("room:settings", room.settings());
+    io.to(room.id).emit("room:playback", room.playbackView());
+    io.to(room.id).emit("room:queue", room.queueView());
+    emitSystem(room, "The watch party is live 🎉");
+    await rooms.persist(room);
+  }
 
   function removeMember(room: Room, memberId: string, reason: "left" | "kicked") {
     removalTimers.delete(timerKey(room.id, memberId));
@@ -191,6 +201,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
     on("room:leave", () => leaveCurrent(socket, true));
 
+    on("room:start", async () => {
+      const { room, memberId } = ctx();
+      room.start(memberId);
+      await announceStart(room);
+    });
+
     on("room:settings", async (raw: unknown) => {
       const p = schemas.settings.parse(raw);
       const { room, memberId } = ctx();
@@ -200,6 +216,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         room.passwordHash = p.password ? await hashPassword(p.password) : null;
       }
       io.to(room.id).emit("room:settings", room.settings());
+      await rooms.persist(room);
       if (p.controls) emitSystem(room, p.controls === "staff" ? "Playback is now limited to the host and moderators" : "Everyone can control playback");
       if (p.voice) {
         emitSystem(room, p.voice === "speakers" ? "Only speakers can talk in voice now" : "Everyone can talk in voice now");
@@ -221,6 +238,15 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       const { messageId } = schemas.messageId.parse(raw);
       const { room, memberId } = ctx();
       if (room.deleteMessage(memberId, messageId)) io.to(room.id).emit("chat:deleted", messageId);
+    });
+
+    on("chat:tapback", (raw: unknown) => {
+      const p = schemas.tapback.parse(raw);
+      if (!(TAPBACKS as readonly string[]).includes(p.emoji)) return;
+      if (!limits.reaction.take(key)) return;
+      const { room, memberId } = ctx();
+      const reactions = room.tapback(memberId, p.messageId, p.emoji);
+      if (reactions) io.to(room.id).emit("chat:tapbacks", { messageId: p.messageId, reactions });
     });
 
     on("chat:typing", (typing: unknown) => {
@@ -435,6 +461,19 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   const typingTimer = setInterval(() => {
     for (const room of rooms.all()) if (room.sweepTyping()) io.to(room.id).emit("chat:typing", room.typingIds());
   }, 2000);
+  // Scheduler: start parties whose time has come. Polling (rather than one timer per
+  // room) also covers parties whose start time passed while the server was asleep.
+  const scheduleTimer = setInterval(() => {
+    for (const room of rooms.all()) {
+      if (!room.isDue()) continue;
+      try {
+        room.start(null);
+        announceStart(room).catch((e) => console.error("announce failed", e));
+      } catch (e) {
+        console.error("scheduled start failed", e);
+      }
+    }
+  }, 1000);
   const sweepTimer = setInterval(() => {
     rooms.sweep();
     for (const l of Object.values(limits)) l.sweep();
@@ -442,6 +481,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
   return () => {
     clearInterval(typingTimer);
+    clearInterval(scheduleTimer);
     clearInterval(sweepTimer);
     for (const t of removalTimers.values()) clearTimeout(t);
   };

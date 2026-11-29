@@ -27,7 +27,9 @@ import { useVoice } from "@/hooks/use-voice";
 import { ApiError, api } from "@/lib/api";
 import { getSavedName } from "@/lib/identity";
 import { cn } from "@/lib/utils";
+import { startLabel } from "@/lib/calendar";
 import { AddVideoForm } from "./add-video-form";
+import { Lobby } from "./lobby";
 import { ChatPanel } from "./chat-panel";
 import { MemberAvatar } from "./member-avatar";
 import { PeoplePanel } from "./people-panel";
@@ -176,8 +178,9 @@ export function RoomView({ roomId }: { roomId: string }) {
       </span>
     ) : null;
 
+  const lobby = !!s.settings.schedule && s.settings.schedule.startedAt === null;
   const subtitle = [
-    `${online.length} watching`,
+    lobby ? `Starts ${startLabel(s.settings.schedule!.at)}` : `${online.length} watching`,
     s.settings.hasPassword ? "Password" : s.settings.visibility === "public" ? "Public" : "Private",
   ].join(" · ");
 
@@ -271,6 +274,16 @@ export function RoomView({ roomId }: { roomId: string }) {
         <main className="scrollbar-thin flex shrink-0 flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-5 p-3 sm:p-5 lg:p-6">
             <div className="relative">
+              {lobby ? (
+                <Lobby
+                  schedule={s.settings.schedule!}
+                  roomName={s.settings.name}
+                  roomUrl={typeof window === "undefined" ? "" : `${window.location.origin}/r/${roomId}`}
+                  waiting={online.length}
+                  isHost={self.role === "host"}
+                  onStart={actions.startParty}
+                />
+              ) : (
               <YouTubePlayer
                 playback={s.playback}
                 serverNow={room.serverNow}
@@ -283,6 +296,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                 onSkip={actions.skip}
                 hasQueue={s.queue.length > 0}
               />
+              )}
               <ReactionsOverlay reactions={room.reactions} />
             </div>
 
@@ -296,7 +310,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                   {s.playback.video.author && <p className="mt-0.5 text-[15px] text-muted-foreground">{s.playback.video.author}</p>}
                 </div>
               )}
-              <AddVideoForm onPlayNow={actions.load} onQueue={actions.enqueue} disabled={!canControl} />
+              <AddVideoForm onPlayNow={actions.load} onQueue={actions.enqueue} disabled={!canControl} queueOnly={lobby} />
             </div>
 
             <div className="hidden lg:block">{upNext("shelf")}</div>
@@ -343,6 +357,7 @@ export function RoomView({ roomId }: { roomId: string }) {
               chatMuted={self.chatMuted}
               onSend={actions.sendChat}
               onDelete={actions.deleteMessage}
+              onTapback={actions.tapback}
               onTyping={actions.setTyping}
               onReact={actions.react}
               onPlay={actions.load}
@@ -440,6 +455,11 @@ function JoinScreen({
                   : `${r.memberCount} ${r.memberCount === 1 ? "person is" : "people are"} watching${r.nowPlaying ? "" : " now"}.`}
               </p>
               {r.nowPlaying && <p className="mt-1 line-clamp-1 text-[13px] text-label-secondary">Now playing: {r.nowPlaying.title}</p>}
+              {r.schedule && r.schedule.startedAt === null && (
+                <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-primary/12 px-3 py-1 text-[13px] font-semibold text-primary">
+                  Starts {startLabel(r.schedule.at)}
+                </p>
+              )}
             </>
           ) : preview.kind === "offline" ? (
             <>

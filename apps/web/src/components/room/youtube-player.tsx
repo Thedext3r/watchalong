@@ -550,20 +550,27 @@ export function YouTubePlayer({
             )}
           </div>
 
+          {/* Soft fade behind the controls keeps them readable over bright video. */}
+          <div
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-2/5 bg-gradient-to-t from-black/70 via-black/25 to-transparent transition-opacity duration-300",
+              showControls ? "opacity-100" : "opacity-0",
+            )}
+          />
+
           {/* Bottom glass panel */}
           <div
             className={cn(
-              "glass-dark absolute inset-x-3 bottom-3 z-10 rounded-2xl px-3 pt-2 pb-1.5 text-white shadow-xl transition-[opacity,transform] duration-300 ease-apple sm:inset-x-5 sm:bottom-5 sm:px-4",
+              "glass-dark absolute inset-x-3 bottom-3 z-10 rounded-2xl px-3 text-white shadow-xl transition-[opacity,transform] duration-300 ease-apple sm:inset-x-5 sm:bottom-5 sm:px-4",
+              // Live streams have no seek bar, so the panel is a single row.
+              isLive ? "py-1.5" : "pt-2 pb-1.5",
               showControls ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0",
             )}
             onMouseMove={poke}
           >
+            {!isLive && (
             <div className="flex items-center gap-3">
-              {isLive ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-system-red px-2 py-0.5 text-[11px] font-bold tracking-wide">
-                  LIVE
-                </span>
-              ) : (
                 <>
                   <span className="w-12 text-right font-mono text-[11px] text-white/80 tabular-nums">{formatTime(shownTime)}</span>
                   <Slider
@@ -581,8 +588,8 @@ export function YouTubePlayer({
                   />
                   <span className="w-12 font-mono text-[11px] text-white/60 tabular-nums">-{formatTime(remaining)}</span>
                 </>
-              )}
             </div>
+            )}
             <div className="flex items-center gap-1">
               <div className="group/vol flex items-center">
                 <button type="button" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className={cn(glassBtn, "size-8")}>
@@ -597,6 +604,11 @@ export function YouTubePlayer({
                   className="w-0 opacity-0 transition-all duration-300 ease-apple group-focus-within/vol:mx-2 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100 group-hover/vol:mx-2 group-hover/vol:w-20 group-hover/vol:opacity-100 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:bg-white [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/25"
                 />
               </div>
+              {isLive && (
+                <span className="ml-1 inline-flex h-5 items-center gap-1.5 rounded-full bg-system-red px-2 text-[11px] leading-none font-bold tracking-wide">
+                  <span className="size-1.5 animate-pulse rounded-full bg-white" /> LIVE
+                </span>
+              )}
               {!canControl && (
                 <span className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium text-white/70">
                   <Lock className="size-3" /> Host has the remote
