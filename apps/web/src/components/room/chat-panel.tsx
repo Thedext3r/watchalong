@@ -1,9 +1,30 @@
 "use client";
 
 import { LIMITS, REACTIONS, TAPBACKS, type ChatMessage, type Member } from "@watchalong/shared";
-import { ChevronDown, CornerDownRight, Crown, MessageSquareText, Mic, Reply, Shield, Smile, SmilePlus, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  CornerDownRight,
+  Crown,
+  MessageSquareText,
+  Mic,
+  Play,
+  Reply,
+  Settings2,
+  Shield,
+  Smile,
+  SmilePlus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { clockTime } from "@/lib/format";
 import { activeTag, renderMentions, tags } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
@@ -45,6 +66,9 @@ const EMOJI = [
   "🍿", "🎬", "🎤", "🎧", "📢", "🚀", "🐐", "🤡", "😈", "👑", "🥲", "😅", "🙃", "😏", "🤫", "🫠",
 ];
 
+/** Member colors are vivid; soften them toward the text color so names don't shout. */
+const nameColor = (c: string) => (c ? `color-mix(in oklab, ${c} 72%, var(--foreground))` : "var(--foreground)");
+
 /** "5:21" style time for the compact chat rows. */
 const shortTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
 
@@ -74,6 +98,20 @@ export function ChatPanel({
   /** Message whose reaction picker is open. */
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  // Chat only renders after joining (client-side), so reading storage here is safe.
+  const [showTimes, setShowTimes] = useState(() => {
+    try {
+      return localStorage.getItem("wa:chatTimes") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleTimes = (v: boolean) => {
+    setShowTimes(v);
+    try {
+      localStorage.setItem("wa:chatTimes", v ? "1" : "0");
+    } catch {}
+  };
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Caret position, so we know which @-tag is being typed. */
@@ -221,13 +259,6 @@ export function ChatPanel({
   const matching = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(text.toLowerCase()));
   const memberNames = members.map((m) => m.name);
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
-  /** For each message: how many replies it has and the latest one, for the "1 Reply" link. */
-  const replyIndex = new Map<string, { count: number; last: string }>();
-  for (const m of all) {
-    if (!m.replyTo || m.deleted) continue;
-    const r = replyIndex.get(m.replyTo.id);
-    replyIndex.set(m.replyTo.id, { count: (r?.count ?? 0) + 1, last: m.id });
-  }
 
   // @-tag picker
   const tag = !showCommands ? activeTag(text, caret) : null;
@@ -282,13 +313,13 @@ export function ChatPanel({
     if (m.speaker) list.push({ key: "speaker", title: "Speaker", bg: "#0a84ff", icon: <Mic /> });
     if (!list.length) return null;
     return (
-      <span className="mr-1 inline-flex translate-y-[2px] gap-0.5">
+      <span className="mr-1.5 inline-flex translate-y-[2px] gap-[3px]">
         {list.map((b) => (
           <span
             key={b.key}
             title={b.title}
-            className="inline-grid size-4 place-items-center rounded-[4px] text-white [&_svg]:size-2.5"
-            style={{ background: b.bg }}
+            className="inline-grid size-[15px] place-items-center rounded-[4px] [&_svg]:size-[9px] [&_svg]:stroke-[2.5]"
+            style={{ background: `color-mix(in oklab, ${b.bg} 18%, transparent)`, color: b.bg }}
           >
             {b.icon}
           </span>
@@ -318,10 +349,30 @@ export function ChatPanel({
 
           {all.map((m) => {
             if (m.kind === "system") {
+              const play = m.text.match(/^(.+?) started “(.+)”$/);
+              const live = m.text.startsWith("The watch party is live");
+              if (play || live) {
+                return (
+                  <div key={m.id} className="mx-1 my-2 flex items-center gap-3 rounded-xl bg-fill/50 px-3 py-2.5 ring-1 ring-separator/50 dark:bg-fill/70">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#ff6a3d] to-[#ff2d78] text-white shadow-sm">
+                      <Play className="ml-px size-3.5 fill-current" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold tracking-[0.12em] text-label-tertiary uppercase">
+                        {live ? "We're live" : "Now playing"}
+                      </p>
+                      <p className="line-clamp-2 text-[13px] leading-snug font-medium">{live ? m.text : play![2]}</p>
+                      {play && <p className="text-[11px] text-label-secondary">Started by {play[1]}</p>}
+                    </div>
+                  </div>
+                );
+              }
               return (
-                <p key={m.id} className="px-2 py-1 text-[12px] leading-snug whitespace-pre-line text-label-secondary italic">
-                  {m.text}
-                </p>
+                <div key={m.id} className="my-1.5 flex items-center gap-3 px-3 text-[11px] text-label-tertiary">
+                  <span className="h-px flex-1 bg-separator/60" />
+                  <span className="max-w-[75%] text-center leading-snug whitespace-pre-line">{m.text}</span>
+                  <span className="h-px flex-1 bg-separator/60" />
+                </div>
               );
             }
 
@@ -332,9 +383,8 @@ export function ChatPanel({
               .filter(([, ids]) => ids.length > 0)
               .sort((a, b) => b[1].length - a[1].length);
             const myTap = taps.find(([, ids]) => ids.includes(selfId))?.[0];
-            const replies = replyIndex.get(m.id);
             const actionBtn =
-              "grid size-7 place-items-center rounded-md text-label-secondary transition-colors hover:bg-accent hover:text-foreground";
+              "grid size-6 place-items-center rounded-full text-label-secondary transition-colors hover:bg-foreground/10 hover:text-foreground";
 
             return (
               <div
@@ -342,9 +392,10 @@ export function ChatPanel({
                 id={`msg-${m.id}`}
                 onClick={() => setActiveId((id) => (id === m.id ? null : m.id))}
                 className={cn(
-                  "group/msg relative rounded-md px-2 py-[3px] transition-colors hover:bg-accent",
-                  highlight && "border-l-2 border-system-orange bg-system-orange/10 pl-[6px] hover:bg-system-orange/15",
-                  activeId === m.id && "bg-accent",
+                  "group/msg relative rounded-lg px-2.5 py-1 transition-colors duration-150 hover:bg-foreground/[0.04]",
+                  highlight &&
+                    "bg-gradient-to-r from-system-orange/[0.12] to-transparent shadow-[inset_2px_0_0_var(--system-orange)] hover:from-system-orange/[0.16]",
+                  activeId === m.id && "bg-foreground/[0.05]",
                 )}
               >
                 {m.replyTo && (
@@ -354,19 +405,21 @@ export function ChatPanel({
                       e.stopPropagation();
                       jumpTo(m.replyTo!.id);
                     }}
-                    className="flex w-full min-w-0 items-center gap-1 pb-0.5 text-left text-[12px] text-label-secondary hover:text-foreground"
+                    className="flex w-full min-w-0 items-center gap-1 pb-0.5 text-left text-[11.5px] text-label-tertiary transition-colors hover:text-label-secondary"
                   >
-                    <CornerDownRight className="size-3 shrink-0" />
+                    <CornerDownRight className="size-3 shrink-0 opacity-70" />
                     <span className="shrink-0">Replying to</span>
-                    <span className="shrink-0 font-semibold">@{m.replyTo.memberId === selfId ? selfName : m.replyTo.name}:</span>
+                    <span className="shrink-0 font-medium text-label-secondary">@{m.replyTo.memberId === selfId ? selfName : m.replyTo.name}</span>
                     <span className="truncate">{m.replyTo.text || "message deleted"}</span>
                   </button>
                 )}
 
-                <p className="text-[14px] leading-[1.45] break-words">
-                  <span className="mr-1.5 text-[11px] text-label-tertiary tabular-nums" title={clockTime(m.ts)}>
-                    {shortTime(m.ts)}
-                  </span>
+                <p className="text-[13.5px] leading-[1.55] break-words text-foreground/90">
+                  {showTimes && (
+                    <span className="mr-1.5 text-[11px] text-label-tertiary tabular-nums" title={clockTime(m.ts)}>
+                      {shortTime(m.ts)}
+                    </span>
+                  )}
                   {roleBadges(m.memberId)}
                   <button
                     type="button"
@@ -375,13 +428,13 @@ export function ChatPanel({
                       if (!mine) insertAtCaret(`@${m.name} `);
                     }}
                     title={mine ? "You" : `Tag ${m.name}`}
-                    className="font-bold hover:underline"
-                    style={{ color: m.color }}
+                    className="font-semibold tracking-[-0.005em] decoration-1 underline-offset-2 hover:underline"
+                    style={{ color: nameColor(m.color) }}
                   >
                     {m.name}
                   </button>
                   {m.kind === "me" ? (
-                    <span className="ml-1 italic" style={{ color: m.color }}>
+                    <span className="ml-1 italic" style={{ color: nameColor(m.color) }}>
                       {m.text}
                     </span>
                   ) : (
@@ -396,8 +449,8 @@ export function ChatPanel({
                   )}
                 </p>
 
-                {(taps.length > 0 || replies) && !m.deleted && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                {taps.length > 0 && !m.deleted && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
                     {taps.map(([e, ids]) => (
                       <button
                         key={e}
@@ -408,26 +461,14 @@ export function ChatPanel({
                         }}
                         title={ids.map((id) => (id === selfId ? "You" : (nameOf.get(id) ?? "Someone"))).join(", ")}
                         className={cn(
-                          "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] font-semibold tabular-nums transition-colors",
-                          myTap === e ? "border-primary/60 bg-primary/15 text-primary" : "border-separator bg-fill/50 hover:bg-fill",
+                          "inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-[11.5px] font-medium tabular-nums transition-colors",
+                          myTap === e ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "bg-fill/60 text-label-secondary hover:bg-fill",
                         )}
                       >
                         <span className="text-[13px]">{e}</span>
                         {ids.length}
                       </button>
                     ))}
-                    {replies && (
-                      <button
-                        type="button"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          jumpTo(replies.last);
-                        }}
-                        className="ml-0.5 text-[12px] font-semibold text-primary hover:underline"
-                      >
-                        {replies.count === 1 ? "1 reply" : `${replies.count} replies`}
-                      </button>
-                    )}
                   </div>
                 )}
 
@@ -436,7 +477,7 @@ export function ChatPanel({
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
-                      "absolute -top-3 right-1 z-10 hidden items-center gap-0.5 rounded-lg bg-card p-0.5 shadow-apple ring-1 ring-black/5 group-hover/msg:flex dark:ring-white/10",
+                      "glass absolute top-1 right-1.5 z-10 hidden items-center rounded-full bg-popover px-0.5 py-px shadow-apple ring-1 ring-black/5 group-hover/msg:flex dark:ring-white/10",
                       (activeId === m.id || pickerFor === m.id) && "flex",
                     )}
                   >
@@ -501,15 +542,22 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" })}
-            className="absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-apple"
+            className="glass absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover px-3 py-1.5 text-[12px] font-medium shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
           >
-            <ChevronDown className="size-3.5" /> More messages below
+            <ChevronDown className="size-3.5 text-primary" /> New messages
           </button>
         )}
       </div>
 
-      <div className="space-y-2 border-t border-separator/60 px-2 pt-2 pb-2.5">
-        <p className="h-4 px-1 text-[12px] text-label-secondary" aria-live="polite">
+      <div className="space-y-1.5 px-2.5 pt-1 pb-3">
+        <p className="flex h-4 items-center gap-1.5 px-1 text-[11px] text-label-tertiary" aria-live="polite">
+          {typingNames.length > 0 && (
+            <span className="inline-flex gap-[3px]" aria-hidden>
+              <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:-0.3s]" />
+              <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:-0.15s]" />
+              <span className="size-1 animate-bounce rounded-full bg-current" />
+            </span>
+          )}
           {typingNames.length === 1
             ? `${typingNames[0]} is typing…`
             : typingNames.length === 2
@@ -520,7 +568,7 @@ export function ChatPanel({
         </p>
 
         {replyTo && (
-          <div className="flex items-center gap-2 rounded-lg bg-fill/70 py-1.5 pr-1.5 pl-2.5 dark:bg-fill">
+          <div className="animate-bubble-in flex items-center gap-2 rounded-xl py-1 pr-1 pl-2.5 shadow-[inset_2px_0_0_var(--primary)]">
             <CornerDownRight className="size-3.5 shrink-0 text-primary" />
             <p className="min-w-0 flex-1 truncate text-[12px]">
               <span className="text-label-secondary">Replying to </span>
@@ -550,7 +598,7 @@ export function ChatPanel({
             <div
               role="listbox"
               aria-label="Tag someone"
-              className="absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-lg bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
+              className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-xl bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
             >
               <p className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-label-secondary">Tag someone</p>
               {tagCandidates.map((m, i) => (
@@ -576,7 +624,7 @@ export function ChatPanel({
             </div>
           )}
           {showCommands && matching.length > 0 && (
-            <div className="absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-lg bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+            <div className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-xl bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
               {matching.map((c) => (
                 <button
                   key={c.cmd}
@@ -592,7 +640,7 @@ export function ChatPanel({
             </div>
           )}
           {emojiOpen && (
-            <div className="absolute right-0 bottom-full z-10 mb-2 w-full rounded-lg bg-popover p-2 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+            <div className="glass absolute right-0 bottom-full z-10 mb-2 w-full rounded-xl bg-popover p-2 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
               <p className="px-1 pb-1.5 text-[11px] font-semibold text-label-secondary">Emoji</p>
               <div className="grid grid-cols-8 gap-0.5">
                 {EMOJI.map((e) => (
@@ -611,85 +659,104 @@ export function ChatPanel({
             </div>
           )}
 
-          <div className="relative">
+          <div className="rounded-2xl bg-fill/50 p-1 ring-1 ring-separator/60 transition-[box-shadow,background-color] duration-200 focus-within:bg-card focus-within:ring-primary/40 focus-within:shadow-apple dark:bg-fill/70">
+            <div className="flex items-center gap-1">
             <input
-              ref={inputRef}
-              value={text}
-              disabled={chatMuted}
-              onKeyDown={(e) => {
-                if (tagOpen) {
-                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                    e.preventDefault();
-                    const d = e.key === "ArrowDown" ? 1 : -1;
-                    setTagIdx((i) => (i + d + tagCandidates.length) % tagCandidates.length);
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === "Tab") {
-                    e.preventDefault();
-                    pickTag(tagCandidates[Math.min(tagIdx, tagCandidates.length - 1)].name);
-                    return;
+                ref={inputRef}
+                value={text}
+                disabled={chatMuted}
+                onKeyDown={(e) => {
+                  if (tagOpen) {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      const d = e.key === "ArrowDown" ? 1 : -1;
+                      setTagIdx((i) => (i + d + tagCandidates.length) % tagCandidates.length);
+                      return;
+                    }
+                    if (e.key === "Enter" || e.key === "Tab") {
+                      e.preventDefault();
+                      pickTag(tagCandidates[Math.min(tagIdx, tagCandidates.length - 1)].name);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setDismissedTag(tag?.start ?? null);
+                      return;
+                    }
                   }
                   if (e.key === "Escape") {
-                    e.preventDefault();
-                    setDismissedTag(tag?.start ?? null);
-                    return;
+                    if (emojiOpen) setEmojiOpen(false);
+                    else if (replyTo) setReplyTo(null);
                   }
-                }
-                if (e.key === "Escape") {
-                  if (emojiOpen) setEmojiOpen(false);
-                  else if (replyTo) setReplyTo(null);
-                }
-              }}
-              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-              onChange={(e) => handleChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-              onBlur={() => {
-                lastTypingSent.current = 0;
-                onTyping(false);
-              }}
-              maxLength={LIMITS.chatMax}
-              placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Send a reply" : "Send a message"}
-              aria-label="Chat message"
-              suppressHydrationWarning
-              className="h-10 w-full rounded-lg border border-transparent bg-fill pr-10 pl-3 text-[14px] outline-none transition-[border-color,background-color] duration-200 placeholder:text-label-secondary focus:border-primary/60 focus:bg-card disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={() => setEmojiOpen((o) => !o)}
-              aria-label="Emoji"
-              aria-expanded={emojiOpen}
-              disabled={chatMuted}
-              className={cn(
-                "absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-label-secondary hover:bg-fill-strong hover:text-foreground",
-                emojiOpen && "bg-fill-strong text-foreground",
-              )}
-            >
-              <Smile className="size-[18px]" />
-            </button>
-          </div>
-
-          <div className="mt-2 flex items-center gap-1">
-            {/* Quick reactions that float over the video */}
-            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label="React on the video">
-              {REACTIONS.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  onClick={() => onReact(e)}
-                  className="grid size-7 shrink-0 place-items-center rounded-md text-[16px] transition-transform duration-150 hover:scale-125 hover:bg-accent active:scale-90"
-                  aria-label={`React ${e}`}
-                  title="Send a reaction to the video"
-                >
-                  {e}
-                </button>
-              ))}
+                }}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+                onChange={(e) => handleChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                onBlur={() => {
+                  lastTypingSent.current = 0;
+                  onTyping(false);
+                }}
+                maxLength={LIMITS.chatMax}
+                placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Send a reply" : "Send a message"}
+                aria-label="Chat message"
+                suppressHydrationWarning
+                className="h-9 min-w-0 flex-1 bg-transparent px-2 text-[14px] outline-none placeholder:text-label-tertiary disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={() => setEmojiOpen((o) => !o)}
+                aria-label="Emoji"
+                aria-expanded={emojiOpen}
+                disabled={chatMuted}
+                className={cn(
+                  "grid size-8 shrink-0 place-items-center rounded-full text-label-secondary transition-colors hover:bg-foreground/10 hover:text-foreground",
+                  emojiOpen && "bg-foreground/10 text-foreground",
+                )}
+              >
+                <Smile className="size-[18px]" />
+              </button>
+              <button
+                type="submit"
+                disabled={!text.trim() || chatMuted}
+                aria-label="Send"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm transition-[opacity,transform] duration-200 ease-apple active:scale-90 disabled:bg-foreground/10 disabled:text-label-tertiary disabled:shadow-none"
+              >
+                <ArrowUp className="size-4" strokeWidth={2.5} />
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={!text.trim() || chatMuted}
-              className="h-8 shrink-0 rounded-md bg-system-green px-4 text-[13px] font-bold text-black transition-[opacity,transform] active:scale-95 disabled:opacity-40"
-            >
-              Chat
-            </button>
+
+            <div className="mt-0.5 flex items-center gap-0.5 border-t border-separator/50 px-1 pt-1">
+              {/* Quick reactions that float over the video */}
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label="React on the video">
+                {REACTIONS.map((e) => (
+                  <button
+                    key={e}
+                    type="button"
+                    onClick={() => onReact(e)}
+                    className="grid size-7 shrink-0 place-items-center rounded-full text-[15px] opacity-70 grayscale-[35%] transition-[transform,opacity,filter] duration-150 hover:scale-125 hover:opacity-100 hover:grayscale-0 active:scale-90"
+                    aria-label={`React ${e}`}
+                    title="Send a reaction to the video"
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Chat settings"
+                    className="grid size-7 shrink-0 place-items-center rounded-full text-label-tertiary transition-colors hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    <Settings2 className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" side="top" className="w-48">
+                  <DropdownMenuCheckboxItem checked={showTimes} onCheckedChange={(v) => toggleTimes(v === true)}>
+                    Show timestamps
+                  </DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </form>
       </div>
