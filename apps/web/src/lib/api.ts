@@ -52,6 +52,14 @@ export interface AdminTrafficLocation {
   lastSeen: number;
 }
 
+export interface AdminErrorLog {
+  id: string;
+  ts: number;
+  source: string;
+  message: string;
+  detail?: string;
+}
+
 export interface AdminStats {
   serverTime: number;
   uptime: number;
@@ -69,6 +77,7 @@ export interface AdminStats {
     totalVisits: number;
     locations: AdminTrafficLocation[];
   };
+  errors: AdminErrorLog[];
 }
 
 export const api = {
@@ -82,6 +91,11 @@ export const api = {
     }).then((r) => r.id),
   getAdminStats: (password: string) =>
     request<AdminStats>("/api/admin/stats", {
+      headers: { "X-Admin-Password": password },
+    }),
+  clearAdminErrors: (password: string) =>
+    request<{ ok: boolean }>("/api/admin/errors/clear", {
+      method: "POST",
       headers: { "X-Admin-Password": password },
     }),
 };
