@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Watchalong</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ef4444'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23ffffff'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ef4444'/%3E%3Cpolygon points='11,8 25,16 11,24' fill='%23ffffff'/%3E%3C/svg%3E">
 <style>
 :root{
   --bg:#ffffff;--card:#ffffff;--fg:#09090b;--muted:#f4f4f5;--muted-fg:#71717a;
@@ -83,7 +83,7 @@ header{
   border-bottom:1px solid var(--border);background:var(--card);flex-wrap:wrap;
 }
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;letter-spacing:-.01em;white-space:nowrap}
-.brand svg{color:var(--live);flex-shrink:0}
+.brand svg{flex-shrink:0}
 #urlForm{display:flex;gap:8px;flex:1;min-width:240px;max-width:620px}
 .who{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
 
@@ -222,7 +222,7 @@ aside{
   <form class="card join-card" id="joinForm">
     <div class="join-head">
       <div class="brand">
-        <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ef4444"/><polygon points="12,9 24,16 12,23" fill="#ffffff"/></svg>
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true" style="display:block"><rect width="32" height="32" rx="7" fill="#ef4444" style="fill:#ef4444"/><polygon points="11,8 25,16 11,24" fill="#ffffff" style="fill:#ffffff"/></svg>
         Watchalong
       </div>
       <h2>Join watch room</h2>
@@ -239,7 +239,7 @@ aside{
 
 <header>
   <div class="brand">
-    <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ef4444"/><polygon points="12,9 24,16 12,23" fill="#ffffff"/></svg>
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true" style="display:block"><rect width="32" height="32" rx="7" fill="#ef4444" style="fill:#ef4444"/><polygon points="11,8 25,16 11,24" fill="#ffffff" style="fill:#ffffff"/></svg>
     <span>Watchalong</span>
     <span class="badge" id="roomBadge"></span>
   </div>
