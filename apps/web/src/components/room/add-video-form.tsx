@@ -11,10 +11,13 @@ export function AddVideoForm({
   onPlayNow,
   onQueue,
   disabled,
+  queueOnly,
 }: {
   onPlayNow: (url: string) => Promise<boolean>;
   onQueue: (url: string) => Promise<boolean>;
   disabled?: boolean;
+  /** Before a scheduled party starts, videos can only be lined up. */
+  queueOnly?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"play" | "queue" | null>(null);
@@ -57,9 +60,11 @@ export function AddVideoForm({
       <Button type="submit" variant="secondary" size="sm" disabled={disabled || !valid || !!busy} className="bg-card dark:bg-fill-strong">
         {busy === "queue" ? "Adding…" : "Add to Up Next"}
       </Button>
-      <Button type="button" size="sm" disabled={disabled || !valid || !!busy} onClick={() => run("play")}>
-        {busy === "play" ? "Loading…" : "Play"}
-      </Button>
+      {!queueOnly && (
+        <Button type="button" size="sm" disabled={disabled || !valid || !!busy} onClick={() => run("play")}>
+          {busy === "play" ? "Loading…" : "Play"}
+        </Button>
+      )}
     </form>
   );
 }

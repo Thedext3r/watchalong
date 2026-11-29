@@ -1,6 +1,6 @@
 # Couch
 
-Watch YouTube videos and live streams with friends, in sync. Create a room, share the link, and everyone sees the same moment, with a shared queue, voice and live chat, and reactions. It's free and needs no sign-up.
+A free watch-party platform for YouTube videos and live streams: esports finals, premieres, launch events, music drops and more. Create a room, share the link, and everyone sees the same moment, with a shared queue, voice and live chat, and reactions. It's free and needs no sign-up.
 
 Created by Ayoghee.
 
@@ -12,6 +12,7 @@ Created by Ayoghee.
 - **Voice chat.** Join with one click. The host picks who can talk: everyone, or only speakers. Listeners can raise a hand, and the host or a moderator can let them speak. Speaking rings show who's talking. Audio goes directly between browsers over WebRTC, and the server only relays connection setup, so voice costs nothing to run. Up to 12 people can be in voice at once.
 - **Roles.** Host, Moderator and Viewer, plus two roles the host can add to anyone: **Chat Moderator** (deletes messages, mutes people in chat) and **Speaker** (can talk in voice). Moderators control playback, hand out Speaker and remove viewers. The host can lock playback to staff, transfer host, and remove people (who are then banned from that room). If the host leaves, a moderator or the longest-present viewer takes over.
 - **Rooms and sharing.** Rooms can be public (listed under "Live now") or private, with an optional password. You can invite by link, QR code or 6-character room code. Reconnecting within 20s keeps your seat and role.
+- **Scheduled watch parties.** Pick a start time (and optionally the video or stream) when creating a room. Until then the room is a lobby with a live countdown, chat, voice and Up Next. At the start time it goes live for everyone at once, and late arrivals join in progress. Public parties are listed under "Coming up" on the home page with Add to Calendar (Apple, Outlook, Google). The host can also start early.
 - **Apple-style UI.** SF Pro, frosted-glass bars, iOS segmented controls and switches, inset grouped settings, an Apple TV-style player with skip-10-seconds and a captions toggle, and light and dark themes. YouTube's own pause and end screens are hidden behind a frosted overlay. Keyboard shortcuts on the player: `k`/space, `f`, `m`, `←`/`→`.
 
 ## Architecture
@@ -42,7 +43,8 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm run lint`, and `npm te
 
 1. **Server → Render.** Create a new Blueprint from this repo; it picks up `render.yaml`. Set `CLIENT_ORIGIN` to your web URL. (Koyeb's free instance works too: build with `npm ci && npm run build --workspace=@watchalong/server`, start with `npm start --workspace=@watchalong/server`.)
 2. **Web → Vercel.** Import the repo, set the root directory to `apps/web`, and add `NEXT_PUBLIC_SERVER_URL=https://<your-render-service>.onrender.com`.
-3. **Voice (optional).** Voice works out of the box with Google's free STUN servers. A small share of people behind strict networks (some offices, some mobile carriers) need a TURN relay. To support them, add `NEXT_PUBLIC_ICE_SERVERS` to the web app with a JSON list of servers, for example from Metered's free Open Relay tier.
+3. **Keep scheduled parties through restarts (recommended).** The free Render instance sleeps after about 15 idle minutes and forgets everything in memory, including scheduled parties. Create a free database at [upstash.com](https://upstash.com) (Redis, no card needed), copy its REST URL and token, and add `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to the server's environment on Render. `/health` then reports `"durable": true`. Only scheduled parties are stored; instant rooms stay in memory.
+4. **Voice (optional).** Voice works out of the box with Google's free STUN servers. A small share of people behind strict networks (some offices, some mobile carriers) need a TURN relay. To support them, add `NEXT_PUBLIC_ICE_SERVERS` to the web app with a JSON list of servers, for example from Metered's free Open Relay tier.
 
 Render's free instances sleep after about 15 minutes idle. The first visitor afterwards waits roughly 30 seconds while it wakes; the web app retries automatically and says so. Rooms live in memory, so a restart or redeploy clears them.
 
@@ -56,7 +58,7 @@ The free setup is one server process, comfortable for many small rooms. When you
 
 ## Roadmap ideas
 
-- Persistent rooms with custom URLs (`/r/movie-club`) and scheduled watch parties with reminders
+- Persistent rooms with custom URLs (`/r/finals-crew`) and push reminders before scheduled parties
 - YouTube search in the queue (YouTube Data API, free quota) and playlist import
 - "Ready check" before starting, and countdown timers
 - Larger voice rooms through a free-tier SFU (LiveKit Cloud) instead of the mesh

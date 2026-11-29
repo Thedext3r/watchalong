@@ -226,3 +226,9 @@
   .animate-float-up { animation-duration: 1.5s; }
   .animate-rise-in, .animate-bubble-in { animation: none; }
 }
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  /* The track holds two copies of the items, so half its width is one seamless loop. */
+  to { transform: translateX(-50%); }
+}

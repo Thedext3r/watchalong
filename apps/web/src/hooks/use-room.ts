@@ -272,6 +272,7 @@ export function useRoom(roomId: string) {
       setRole: (memberId: string, role: "mod" | "viewer") => s()?.emit("member:role", { memberId, role }),
       transferHost: (memberId: string) => s()?.emit("member:transferHost", { memberId }),
       updateSettings: (p: SettingsPayload) => withAck(t()?.emitWithAck("room:settings", p)),
+      startParty: () => withAck(t()?.emitWithAck("room:start")),
     };
   }, []);
 

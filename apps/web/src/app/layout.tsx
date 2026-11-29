@@ -9,7 +9,7 @@ import "./globals.css";
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Couch: watch YouTube together", template: "%s · Couch" },
+  title: { default: "Couch: watch parties for YouTube and live streams", template: "%s · Couch" },
   description:
     "Create a room, share the link, and watch YouTube with friends in perfect sync, with a shared queue, live chat and reactions. Free, no sign-up.",
 };

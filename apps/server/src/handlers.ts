@@ -80,6 +80,15 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   const emitPlayback = (room: Room) => io.to(room.id).emit("room:playback", room.playbackView());
   const emitSystem = (room: Room, text: string) => io.to(room.id).emit("chat:message", room.system(text));
 
+  /** Tell everyone a scheduled party just went live, and save the new state. */
+  async function announceStart(room: Room) {
+    io.to(room.id).emit("room:settings", room.settings());
+    io.to(room.id).emit("room:playback", room.playbackView());
+    io.to(room.id).emit("room:queue", room.queueView());
+    emitSystem(room, "The watch party is live 🎉");
+    await rooms.persist(room);
+  }
+
   function removeMember(room: Room, memberId: string, reason: "left" | "kicked") {
     removalTimers.delete(timerKey(room.id, memberId));
     const { removed, promoted } = room.remove(memberId);
@@ -191,6 +200,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
     on("room:leave", () => leaveCurrent(socket, true));
 
+    on("room:start", async () => {
+      const { room, memberId } = ctx();
+      room.start(memberId);
+      await announceStart(room);
+    });
+
     on("room:settings", async (raw: unknown) => {
       const p = schemas.settings.parse(raw);
       const { room, memberId } = ctx();
@@ -200,6 +215,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         room.passwordHash = p.password ? await hashPassword(p.password) : null;
       }
       io.to(room.id).emit("room:settings", room.settings());
+      await rooms.persist(room);
       if (p.controls) emitSystem(room, p.controls === "staff" ? "Playback is now limited to the host and moderators" : "Everyone can control playback");
       if (p.voice) {
         emitSystem(room, p.voice === "speakers" ? "Only speakers can talk in voice now" : "Everyone can talk in voice now");
@@ -435,6 +451,19 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   const typingTimer = setInterval(() => {
     for (const room of rooms.all()) if (room.sweepTyping()) io.to(room.id).emit("chat:typing", room.typingIds());
   }, 2000);
+  // Scheduler: start parties whose time has come. Polling (rather than one timer per
+  // room) also covers parties whose start time passed while the server was asleep.
+  const scheduleTimer = setInterval(() => {
+    for (const room of rooms.all()) {
+      if (!room.isDue()) continue;
+      try {
+        room.start(null);
+        announceStart(room).catch((e) => console.error("announce failed", e));
+      } catch (e) {
+        console.error("scheduled start failed", e);
+      }
+    }
+  }, 1000);
   const sweepTimer = setInterval(() => {
     rooms.sweep();
     for (const l of Object.values(limits)) l.sweep();
@@ -442,6 +471,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
   return () => {
     clearInterval(typingTimer);
+    clearInterval(scheduleTimer);
     clearInterval(sweepTimer);
     for (const t of removalTimers.values()) clearTimeout(t);
   };

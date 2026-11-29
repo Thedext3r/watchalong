@@ -102,12 +102,24 @@ export interface ChatMessage {
   deleted?: boolean;
 }
 
+/** A watch party planned for a set time. Before `startedAt` the room is a lobby. */
+export interface Schedule {
+  at: number;
+  /** Optional video that starts automatically at `at`. */
+  video: VideoInfo | null;
+  startedAt: number | null;
+}
+
+/** Scheduling window accepted by the server. */
+export const SCHEDULE_MAX_DAYS = 30;
+
 export interface RoomSettings {
   name: string;
   visibility: Visibility;
   hasPassword: boolean;
   controls: ControlMode;
   voice: VoiceMode;
+  schedule: Schedule | null;
 }
 
 export interface RoomSnapshot {
@@ -128,6 +140,7 @@ export interface RoomSummary {
   memberCount: number;
   nowPlaying: VideoInfo | null;
   createdAt: number;
+  schedule: Schedule | null;
 }
 
 export type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) => void;
@@ -151,6 +164,8 @@ export interface ClientToServerEvents {
   "time:sync": (ack: (serverNow: number) => void) => void;
   "room:join": (p: JoinPayload, ack: Ack<{ selfId: string; snapshot: RoomSnapshot }>) => void;
   "room:leave": () => void;
+  /** Host only: start a scheduled party now instead of waiting. */
+  "room:start": (ack: Ack) => void;
   "room:settings": (p: SettingsPayload, ack: Ack) => void;
   "chat:send": (p: { text: string; kind?: "chat" | "me"; replyTo?: string }, ack: Ack) => void;
   "chat:delete": (p: { messageId: string }) => void;

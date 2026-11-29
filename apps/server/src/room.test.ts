@@ -156,3 +156,51 @@ test("live flag is set once per loaded video and resets on the next one", () => 
   r.load(a.id, video("vod00000000"));
   assert.equal(r.playbackView().live, undefined, "new video starts unknown");
 });
+
+test("scheduled party: lobby until due, then late joiners land mid-video", () => {
+  const at = Date.now() + 60_000;
+  const r = new Room({ id: "sched1", name: "Premiere", visibility: "public", passwordHash: null, scheduledAt: at, scheduledVideo: video("premiere000") });
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  assert.equal(r.upcoming, true);
+  assert.equal(r.isDue(at - 1), false);
+  assert.throws(() => r.load(a.id, video("other000000")), /hasn't started/);
+  r.enqueue(a.id, video("next0000000"));
+  assert.equal(r.autostartIfIdle(), false, "queue doesn't autostart in the lobby");
+  assert.equal(r.isDue(at + 30_000), true);
+  r.start(null, at + 30_000); // scheduler ran 30s late
+  const pb = r.playbackView();
+  assert.equal(pb.video?.videoId, "premiere000");
+  assert.equal(pb.updatedAt, at, "clock counts from the scheduled time");
+  assert.equal(Math.round(expectedPosition(pb, at + 30_000)), 30);
+  assert.throws(() => r.start(a.id), /already started/);
+});
+
+test("the creator always gets host, even after someone else got there first", () => {
+  const r = new Room({ id: "owner1", name: "x", visibility: "private", passwordHash: null, ownerKey: "owner-key-xxxxxxxxxxx" });
+  const early = r.join("client-early-xxxxxxx", "Early", "s1").member;
+  assert.equal(early.role, "host", "stand-in host while the owner is away");
+  const owner = r.join("owner-key-xxxxxxxxxxx", "Owner", "s2").member;
+  assert.equal(owner.role, "host");
+  assert.equal(r.get(early.id)?.role, "mod", "stand-in becomes a moderator");
+});
+
+test("host can start a scheduled party early; it then counts from now", () => {
+  const r = new Room({ id: "early1", name: "x", visibility: "private", passwordHash: null, scheduledAt: Date.now() + 3600_000 });
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  assert.throws(() => r.start(b.id), /Only the host/);
+  r.enqueue(a.id, video("queued00000"));
+  r.start(a.id, 1000);
+  assert.equal(r.upcoming, false);
+  assert.equal(r.playbackView().video?.videoId, "queued00000", "falls back to the first queued video");
+  assert.equal(r.playbackView().updatedAt, 1000);
+});
+
+test("records round-trip so a restarted server resumes a started party", () => {
+  const r = new Room({ id: "rt1", name: "Round trip", visibility: "public", passwordHash: null, scheduledAt: 5000, scheduledVideo: video("rt000000000") });
+  r.start(null, 6000);
+  const back = Room.fromRecord(JSON.parse(JSON.stringify(r.record())));
+  assert.equal(back.upcoming, false);
+  assert.equal(back.playbackView().video?.videoId, "rt000000000");
+  assert.equal(back.playbackView().updatedAt, 5000);
+});
