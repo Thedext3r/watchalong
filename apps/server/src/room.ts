@@ -325,6 +325,14 @@ export class Room {
     return true;
   }
 
+  /** A client detected that the current video is a live stream. Returns true if this is news. */
+  markLive(actorId: string, loadId: number): boolean {
+    this.requireMember(actorId);
+    if (loadId !== this.playback.loadId || !this.playback.video || this.playback.live) return false;
+    this.playback = { ...this.playback, live: true };
+    return true;
+  }
+
   /** Play the top of the queue, or stop if the queue is empty. */
   advance() {
     const next = this.queue.shift();

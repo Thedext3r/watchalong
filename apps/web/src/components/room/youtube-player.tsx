@@ -50,6 +50,8 @@ const PS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED:
 const DRIFT_PLAYING = 1.25;
 const DRIFT_PAUSED = 0.5;
 const SEEK_COOLDOWN_MS = 2000;
+/** How far behind the live edge a viewer may fall before being pulled back. */
+const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
 
@@ -76,11 +78,24 @@ interface Props {
   onPause: (position: number) => void;
   onSeek: (position: number) => void;
   onEnded: (loadId: number) => void;
+  /** Report that the current video turned out to be a live stream. */
+  onLive: (loadId: number) => void;
   onSkip: () => void;
   hasQueue: boolean;
 }
 
-export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause, onSeek, onEnded, onSkip, hasQueue }: Props) {
+export function YouTubePlayer({
+  playback,
+  serverNow,
+  canControl,
+  onPlay,
+  onPause,
+  onSeek,
+  onEnded,
+  onLive,
+  onSkip,
+  hasQueue,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YT.Player | null>(null);
@@ -90,6 +105,18 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
   const playAttemptRef = useRef<number | null>(null);
   const pbRef = useRef(playback);
   const endedRef = useRef(onEnded);
+  const liveCbRef = useRef(onLive);
+  /** loadId for which we already jumped to the live edge. */
+  const liveEdgeDoneRef = useRef(-1);
+  /** Consecutive ticks where the duration grew, a fallback signal for live streams. */
+  const durGrowthRef = useRef({ last: 0, ticks: 0 });
+  /**
+   * For live streams YouTube's getDuration() can run well past what's actually
+   * watchable (sometimes by about an hour), so it can't be used as the live edge.
+   * Instead remember the smallest (duration - currentTime) gap seen while playing:
+   * that's how far "duration" sits beyond the real edge.
+   */
+  const liveGapRef = useRef(Infinity);
 
   const [ready, setReady] = useState(false);
   const [time, setTime] = useState(0);
@@ -123,8 +150,25 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
   useLayoutEffect(() => {
     pbRef.current = playback;
     endedRef.current = onEnded;
+    liveCbRef.current = onLive;
     isLiveRef.current = isLive;
   });
+
+  /** Mark this video as live, tell the room once, and jump to the live edge once per video. */
+  function goLive(p: YT.Player | null) {
+    const pb = pbRef.current;
+    setIsLive(true);
+    isLiveRef.current = true;
+    if (!pb.live) liveCbRef.current(pb.loadId);
+    if (p && liveEdgeDoneRef.current !== pb.loadId) {
+      liveEdgeDoneRef.current = pb.loadId;
+      const d = p.getDuration() || 0;
+      if (d > 0 && (p.getCurrentTime() || 0) < d - 10) {
+        p.seekTo(d, true);
+        lastSeekRef.current = Date.now();
+      }
+    }
+  }
 
   // Create the player once.
   useEffect(() => {
@@ -162,7 +206,7 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
               setDuration(p?.getDuration() ?? 0);
               // getVideoData is undocumented but widely available.
               const data = (p as unknown as { getVideoData?: () => { isLive?: boolean } })?.getVideoData?.();
-              setIsLive(!!data?.isLive);
+              if (data?.isLive || pbRef.current.live) goLive(p);
               applyCaptions(p, captionsRef.current);
             }
             if (e.data === PS.ENDED) endedRef.current(pbRef.current.loadId);
@@ -209,14 +253,20 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
     if (loadedRef.current !== pb.loadId) {
       loadedRef.current = pb.loadId;
       setError(null);
-      setIsLive(false);
+      setIsLive(!!pb.live);
+      isLiveRef.current = !!pb.live;
+      durGrowthRef.current = { last: 0, ticks: 0 };
+      liveGapRef.current = Infinity;
       setDuration(0);
       lastSeekRef.current = Date.now();
+      // Known live streams start at the live edge (no startSeconds). Otherwise start at
+      // the room position; a live stream detected later gets moved to the edge.
+      const args = pb.live ? { videoId: pb.video.videoId } : { videoId: pb.video.videoId, startSeconds: target };
       if (pb.playing) {
-        p.loadVideoById({ videoId: pb.video.videoId, startSeconds: target });
+        p.loadVideoById(args);
         playAttemptRef.current = Date.now();
       } else {
-        p.cueVideoById({ videoId: pb.video.videoId, startSeconds: target });
+        p.cueVideoById(args);
       }
       return;
     }
@@ -225,6 +275,14 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
     const current = p.getCurrentTime() || 0;
     const dur = p.getDuration() || 0;
     if (dur > 0) setDuration(dur);
+    // Fallback live detection: a live stream's duration keeps growing while it plays.
+    if (!isLiveRef.current && state === PS.PLAYING && dur > 0) {
+      const g = durGrowthRef.current;
+      g.ticks = g.last > 0 && dur - g.last > 0.2 ? g.ticks + 1 : 0;
+      g.last = dur;
+      if (g.ticks >= 4) goLive(p);
+    }
+    if (pb.live && !isLiveRef.current) goLive(p);
     const live = isLiveRef.current;
     const canSeek = Date.now() - lastSeekRef.current > SEEK_COOLDOWN_MS && state !== PS.BUFFERING;
     const nearEnd = dur > 0 && target > dur - 1;
@@ -247,6 +305,16 @@ export function YouTubePlayer({ playback, serverNow, canControl, onPlay, onPause
       if (!live && !nearEnd && canSeek && Math.abs(current - target) > DRIFT_PLAYING) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
+      }
+      // Live: everyone watches near the live edge, so pull back anyone who fell behind.
+      // Seeking to the reported duration lands on the real edge (YouTube clamps it).
+      if (live && canSeek && state === PS.PLAYING && dur > 0) {
+        const gap = dur - current;
+        if (gap < liveGapRef.current) liveGapRef.current = gap;
+        if (gap - liveGapRef.current > LIVE_BEHIND_MAX) {
+          p.seekTo(dur, true);
+          lastSeekRef.current = Date.now();
+        }
       }
     } else {
       playAttemptRef.current = null;

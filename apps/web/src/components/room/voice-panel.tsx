@@ -47,7 +47,8 @@ export function VoicePanel({ voice, members, voiceMode }: { voice: VoiceApi; mem
 
   return (
     <div className="rounded-2xl bg-fill/60 p-3 dark:bg-fill">
-      <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
+      {/* Padding leaves room for the speaking ring, which extends ~5px past each avatar. */}
+      <div className="scrollbar-none -m-1.5 flex gap-3 overflow-x-auto p-1.5 pb-2.5">
         {inVoice.map((m) => {
           const talking = voice.speaking.has(m.id);
           const mayTalk = canSpeak(m, voiceMode);

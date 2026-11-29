@@ -262,6 +262,7 @@ export function useRoom(roomId: string) {
       pause: (position: number) => s()?.emit("player:pause", { position }),
       seek: (position: number) => s()?.emit("player:seek", { position }),
       ended: (loadId: number) => s()?.emit("player:ended", { loadId }),
+      live: (loadId: number) => s()?.emit("player:live", { loadId }),
       skip: () => s()?.emit("queue:skip"),
       vote: (qid: string) => s()?.emit("queue:vote", { qid }),
       removeFromQueue: (qid: string) => s()?.emit("queue:remove", { qid }),

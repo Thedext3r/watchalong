@@ -73,6 +73,11 @@ export interface PlaybackState {
   updatedAt: number;
   /** Increments every time a new video is loaded. */
   loadId: number;
+  /**
+   * True once any client has detected that this video is a live stream. Live streams
+   * play at the live edge instead of a shared position.
+   */
+  live?: boolean;
 }
 
 export type ChatKind = "chat" | "me" | "system";
@@ -156,6 +161,7 @@ export interface ClientToServerEvents {
   "player:pause": (p: { position: number }) => void;
   "player:seek": (p: { position: number }) => void;
   "player:ended": (p: { loadId: number }) => void;
+  "player:live": (p: { loadId: number }) => void;
   "queue:add": (p: { url: string }, ack: Ack) => void;
   "queue:remove": (p: { qid: string }) => void;
   "queue:vote": (p: { qid: string }) => void;

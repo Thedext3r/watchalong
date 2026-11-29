@@ -272,6 +272,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       }
     });
 
+    on("player:live", (raw: unknown) => {
+      const { loadId } = schemas.loadId.parse(raw);
+      const { room, memberId } = ctx();
+      if (room.markLive(memberId, loadId)) emitPlayback(room);
+    });
+
     // ----- queue -----
 
     on("queue:add", async (raw: unknown) => {

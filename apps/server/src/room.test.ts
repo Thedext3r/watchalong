@@ -143,3 +143,16 @@ test("voice: only permitted members can unmute; granting Speaker lowers the hand
   r.detach(b.id, "s2");
   assert.equal(r.get(b.id)?.inVoice, false, "closing the voice tab leaves voice");
 });
+
+test("live flag is set once per loaded video and resets on the next one", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  r.load(a.id, video("live0000000"));
+  const loadId = r.playbackView().loadId;
+  assert.equal(r.markLive(a.id, loadId - 1), false, "stale loadId ignored");
+  assert.equal(r.markLive(a.id, loadId), true);
+  assert.equal(r.markLive(a.id, loadId), false, "only reported once");
+  assert.equal(r.playbackView().live, true);
+  r.load(a.id, video("vod00000000"));
+  assert.equal(r.playbackView().live, undefined, "new video starts unknown");
+});

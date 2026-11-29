@@ -279,6 +279,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                 onPause={actions.pause}
                 onSeek={actions.seek}
                 onEnded={actions.ended}
+              onLive={actions.live}
                 onSkip={actions.skip}
                 hasQueue={s.queue.length > 0}
               />
