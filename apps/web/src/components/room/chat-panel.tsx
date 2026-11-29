@@ -1,7 +1,7 @@
 "use client";
 
-import { LIMITS, REACTIONS, type ChatMessage, type Member } from "@watchalong/shared";
-import { ArrowUp, ChevronDown, Reply, Trash2, X } from "lucide-react";
+import { LIMITS, REACTIONS, TAPBACKS, type ChatMessage, type Member } from "@watchalong/shared";
+import { ArrowUp, ChevronDown, Reply, SmilePlus, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { clockTime } from "@/lib/format";
@@ -30,6 +30,7 @@ interface Props {
   chatMuted: boolean;
   onSend: (text: string, kind?: "chat" | "me", replyTo?: string) => Promise<boolean>;
   onDelete: (messageId: string) => void;
+  onTapback: (messageId: string, emoji: string) => void;
   onTyping: (typing: boolean) => void;
   onReact: (emoji: string) => void;
   onPlay: (url: string) => Promise<boolean>;
@@ -53,6 +54,7 @@ export function ChatPanel({
   chatMuted,
   onSend,
   onDelete,
+  onTapback,
   onTyping,
   onReact,
   onPlay,
@@ -64,6 +66,8 @@ export function ChatPanel({
   const [localNotes, setLocalNotes] = useState<ChatMessage[]>([]);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** Message whose Tapback picker is open. */
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Caret position, so we know which @-tag is being typed. */
@@ -210,6 +214,14 @@ export function ChatPanel({
   const showCommands = text.startsWith("/") && !text.includes(" ");
   const matching = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(text.toLowerCase()));
   const memberNames = members.map((m) => m.name);
+  const nameOf = new Map(members.map((m) => [m.id, m.name]));
+  /** For each message: how many replies it has and the latest one, for the "1 Reply" link. */
+  const replyIndex = new Map<string, { count: number; last: string }>();
+  for (const m of all) {
+    if (!m.replyTo || m.deleted) continue;
+    const r = replyIndex.get(m.replyTo.id);
+    replyIndex.set(m.replyTo.id, { count: (r?.count ?? 0) + 1, last: m.id });
+  }
 
   // @-tag picker
   const tag = !showCommands ? activeTag(text, caret) : null;
@@ -289,29 +301,49 @@ export function ChatPanel({
             }
 
             const sameAsPrev =
-              !showTime && prev?.kind === "chat" && prev.memberId === m.memberId && m.ts - prev.ts < GROUP_WINDOW_MS;
+              !showTime &&
+              !m.replyTo &&
+              prev?.kind === "chat" &&
+              prev.memberId === m.memberId &&
+              m.ts - prev.ts < GROUP_WINDOW_MS;
             const sameAsNext =
               next?.kind === "chat" &&
+              !next.replyTo &&
               next.memberId === m.memberId &&
               next.ts - m.ts < GROUP_WINDOW_MS &&
               next.ts - m.ts <= TIME_GAP_MS;
             const mine = m.memberId === selfId;
-            const mentioned = !mine && !m.deleted && (tags(m.text, selfName) || m.replyTo?.memberId === selfId);
             const canDelete = !m.deleted && (mine || canModerate);
+            const replies = replyIndex.get(m.id);
+            const taps = Object.entries(m.reactions ?? {})
+              .filter(([, ids]) => ids.length > 0)
+              .sort((a, b) => b[1].length - a[1].length);
+            const tapTotal = taps.reduce((n, [, ids]) => n + ids.length, 0);
+            const myTap = taps.find(([, ids]) => ids.includes(selfId))?.[0];
+            const tapTitle = taps
+              .map(([e, ids]) => `${e} ${ids.map((id) => (id === selfId ? "You" : (nameOf.get(id) ?? "Someone"))).join(", ")}`)
+              .join("  ·  ");
+
+            const actionBtn =
+              "grid size-7 place-items-center rounded-full text-label-secondary transition-colors hover:bg-accent hover:text-foreground";
             const actions = !m.deleted && (
               <div
                 className={cn(
                   "flex shrink-0 items-center gap-0.5 self-center opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100",
-                  activeId === m.id && "opacity-100",
+                  (activeId === m.id || pickerFor === m.id) && "opacity-100",
                   mine && "order-first",
                 )}
               >
                 <button
                   type="button"
-                  onClick={() => startReply(m)}
-                  aria-label={`Reply to ${m.name}`}
-                  className="grid size-7 place-items-center rounded-full text-label-secondary hover:bg-accent hover:text-foreground"
+                  onClick={() => setPickerFor((id) => (id === m.id ? null : m.id))}
+                  aria-label="Add a Tapback"
+                  aria-expanded={pickerFor === m.id}
+                  className={actionBtn}
                 >
+                  <SmilePlus className="size-3.5" />
+                </button>
+                <button type="button" onClick={() => startReply(m)} aria-label={`Reply to ${m.name}`} className={actionBtn}>
                   <Reply className="size-3.5" />
                 </button>
                 {canDelete && (
@@ -319,7 +351,7 @@ export function ChatPanel({
                     type="button"
                     onClick={() => onDelete(m.id)}
                     aria-label="Delete message"
-                    className="grid size-7 place-items-center rounded-full text-label-secondary hover:bg-accent hover:text-destructive"
+                    className={cn(actionBtn, "hover:text-destructive")}
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -327,59 +359,140 @@ export function ChatPanel({
               </div>
             );
 
+            const quoteMine = m.replyTo?.memberId === selfId;
+
             return (
               <div key={m.id} id={`msg-${m.id}`} className="group/msg rounded-xl">
                 {timeStamp}
-                <div className={cn("flex items-end gap-2", mine ? "justify-end" : "justify-start", sameAsPrev ? "mt-0.5" : "mt-2.5")}>
+                <div
+                  className={cn(
+                    "flex items-end gap-2",
+                    mine ? "justify-end" : "justify-start",
+                    sameAsPrev ? "mt-0.5" : "mt-2.5",
+                    taps.length > 0 && !m.replyTo && "mt-4",
+                  )}
+                >
                   {!mine && (
                     <div className="w-7 shrink-0">
                       {!sameAsNext && <MemberAvatar name={m.name} color={m.color} size="sm" className="size-7" />}
                     </div>
                   )}
-                  <div className={cn("flex max-w-[78%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
-                    {!mine && (!sameAsPrev || m.replyTo) && (
-                      <span className="mb-0.5 ml-3 text-[11px] text-label-secondary">{m.name}</span>
+                  <div className={cn("relative flex max-w-[78%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
+                    {!mine && !sameAsPrev && <span className="mb-0.5 ml-3 text-[11px] text-label-secondary">{m.name}</span>}
+
+                    {/* Inline reply, Apple Messages style: the original as a small faded bubble, joined by a thread line. */}
+                    {m.replyTo && (
+                      <div className={cn("relative", taps.length > 0 ? "mb-4" : "mb-1", mine ? "pr-3" : "pl-3")}>
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute top-1/2 w-3 border-label-tertiary",
+                            taps.length > 0 ? "h-[calc(50%+1.25rem)]" : "h-[calc(50%+0.5rem)]",
+                            mine ? "right-0.5 rounded-tr-[12px] border-t-2 border-r-2" : "left-0.5 rounded-tl-[12px] border-t-2 border-l-2",
+                          )}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => jumpTo(m.replyTo!.id)}
+                          className={cn(
+                            "block max-w-full rounded-[16px] px-3 py-1.5 text-left text-[13px] leading-snug opacity-75 transition-opacity hover:opacity-100",
+                            quoteMine ? "bg-primary/25 text-foreground" : "bg-bubble-other text-foreground",
+                          )}
+                        >
+                          <span className="block text-[11px] font-semibold text-label-secondary">
+                            {quoteMine ? "You" : m.replyTo.name}
+                          </span>
+                          <span className="line-clamp-2">{m.replyTo.text || "Message deleted"}</span>
+                        </button>
+                      </div>
                     )}
+
                     {m.deleted ? (
                       <p className="rounded-[18px] border border-dashed border-separator px-3 py-[6px] text-[13px] text-label-secondary italic">
                         Message deleted
                       </p>
                     ) : (
-                      <div
-                        title={clockTime(m.ts)}
-                        onClick={() => setActiveId((id) => (id === m.id ? null : m.id))}
-                        className={cn(
-                          "animate-bubble-in rounded-[18px] px-3 py-[7px] text-[15px] leading-[1.3] break-words whitespace-pre-wrap",
-                          mine ? "bg-primary text-primary-foreground" : "bg-bubble-other text-foreground",
-                          mine && sameAsPrev && !m.replyTo && "rounded-tr-md",
-                          mine && sameAsNext && "rounded-br-md",
-                          !mine && sameAsPrev && !m.replyTo && "rounded-tl-md",
-                          !mine && sameAsNext && "rounded-bl-md",
-                          mentioned && "ring-2 ring-system-orange/70",
-                        )}
-                      >
-                        {m.replyTo && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              jumpTo(m.replyTo!.id);
-                            }}
+                      <div className="relative">
+                        {/* Tapback picker */}
+                        {pickerFor === m.id && (
+                          <div
+                            role="menu"
+                            aria-label="Tapbacks"
                             className={cn(
-                              "-mx-1 mt-0.5 mb-1.5 block w-[calc(100%+0.5rem)] min-w-32 rounded-xl border-l-[3px] px-2.5 py-1 text-left",
-                              mine ? "border-white/70 bg-white/18" : "border-primary bg-card/70 dark:bg-white/8",
+                              "glass animate-bubble-in absolute bottom-full z-20 mb-2 flex gap-0.5 rounded-full bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10",
+                              mine ? "right-0" : "left-0",
                             )}
                           >
-                            <span className={cn("block text-[12px] font-semibold", mine ? "text-white" : "text-primary")}>
-                              {m.replyTo.memberId === selfId ? "You" : m.replyTo.name}
-                            </span>
-                            <span className={cn("line-clamp-2 text-[12px] leading-snug", mine ? "text-white/85" : "text-label-secondary")}>
-                              {m.replyTo.text || "Message deleted"}
-                            </span>
+                            {TAPBACKS.map((e) => (
+                              <button
+                                key={e}
+                                type="button"
+                                role="menuitemradio"
+                                onClick={() => {
+                                  onTapback(m.id, e);
+                                  setPickerFor(null);
+                                  setActiveId(null);
+                                }}
+                                aria-label={`Tapback ${e}`}
+                                aria-checked={myTap === e}
+                                className={cn(
+                                  "grid size-9 place-items-center rounded-full text-[19px] transition-transform duration-200 ease-apple hover:scale-125 active:scale-90",
+                                  myTap === e && "bg-primary",
+                                )}
+                              >
+                                {e}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div
+                          title={clockTime(m.ts)}
+                          onClick={() => setActiveId((id) => (id === m.id ? null : m.id))}
+                          onDoubleClick={() => onTapback(m.id, "❤️")}
+                          className={cn(
+                            "animate-bubble-in rounded-[18px] px-3 py-[7px] text-[15px] leading-[1.3] break-words whitespace-pre-wrap select-text",
+                            mine ? "bg-primary text-primary-foreground" : "bg-bubble-other text-foreground",
+                            mine && sameAsPrev && "rounded-tr-md",
+                            mine && sameAsNext && "rounded-br-md",
+                            !mine && sameAsPrev && "rounded-tl-md",
+                            !mine && sameAsNext && "rounded-bl-md",
+                          )}
+                        >
+                          {renderMentions(m.text, memberNames, selfName, mine)}
+                        </div>
+
+                        {/* Tapback badge, on the outer top corner like Messages */}
+                        {taps.length > 0 && (
+                          <button
+                            type="button"
+                            title={tapTitle}
+                            onClick={() => setPickerFor((id) => (id === m.id ? null : m.id))}
+                            className={cn(
+                              "animate-bubble-in absolute -top-3.5 flex h-6 items-center gap-0.5 rounded-full px-1.5 text-[13px] shadow-md ring-2 ring-background",
+                              mine ? "right-[calc(100%-14px)]" : "left-[calc(100%-14px)]",
+                              myTap ? "bg-primary text-primary-foreground" : "bg-bubble-other text-foreground",
+                            )}
+                          >
+                            {taps.slice(0, 3).map(([e]) => (
+                              <span key={e} className="leading-none">
+                                {e}
+                              </span>
+                            ))}
+                            {tapTotal > 1 && <span className="ml-0.5 text-[11px] font-semibold tabular-nums">{tapTotal}</span>}
                           </button>
                         )}
-                        {renderMentions(m.text, memberNames, selfName, mine)}
                       </div>
+                    )}
+
+                    {replies && !m.deleted && (
+                      <button
+                        type="button"
+                        onClick={() => jumpTo(replies.last)}
+                        className={cn("mt-0.5 text-[11px] font-semibold text-primary hover:underline", mine ? "mr-2" : "ml-2")}
+                      >
+                        {replies.count === 1 ? "1 Reply" : `${replies.count} Replies`}
+                      </button>
                     )}
                   </div>
                   {actions}

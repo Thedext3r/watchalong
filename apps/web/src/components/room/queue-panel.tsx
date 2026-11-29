@@ -44,7 +44,7 @@ export function UpNext({ queue, selfId, canControl, isStaff, onVote, onRemove, o
         >
           <p className="text-[15px] font-medium">Nothing queued</p>
           <p className="mt-1 max-w-xs text-[13px] text-label-secondary">
-            Paste a link and choose Add to Up Next. The video with the most votes plays next.
+            The host lines up videos here. Everyone can vote, and the one with the most votes plays next.
           </p>
         </div>
       </section>

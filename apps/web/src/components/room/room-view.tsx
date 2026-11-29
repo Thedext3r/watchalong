@@ -357,6 +357,7 @@ export function RoomView({ roomId }: { roomId: string }) {
               chatMuted={self.chatMuted}
               onSend={actions.sendChat}
               onDelete={actions.deleteMessage}
+              onTapback={actions.tapback}
               onTyping={actions.setTyping}
               onReact={actions.react}
               onPlay={actions.load}

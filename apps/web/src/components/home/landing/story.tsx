@@ -19,7 +19,7 @@ const STEPS = [
   {
     kicker: "Up Next",
     title: "Everyone gets a say.",
-    body: "Anyone can line up a video. Votes push the crowd favorite to the top, and it plays on its own.",
+    body: "The host lines up the videos and everyone votes. The crowd favorite plays next, on its own.",
   },
   {
     kicker: "Roles",

@@ -204,3 +204,32 @@ test("records round-trip so a restarted server resumes a started party", () => {
   assert.equal(back.playbackView().video?.videoId, "rt000000000");
   assert.equal(back.playbackView().updatedAt, 5000);
 });
+
+test("tapbacks: one per person, same toggles off, different replaces, cleared on delete", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  const m = r.chat(a.id, "chat", "hello");
+  assert.deepEqual(r.tapback(b.id, m.id, "❤️"), { "❤️": [b.id] });
+  assert.deepEqual(r.tapback(a.id, m.id, "❤️"), { "❤️": [b.id, a.id] });
+  assert.deepEqual(r.tapback(b.id, m.id, "😂"), { "❤️": [a.id], "😂": [b.id] }, "switching replaces");
+  assert.deepEqual(r.tapback(b.id, m.id, "😂"), { "❤️": [a.id] }, "same again removes");
+  r.deleteMessage(a.id, m.id);
+  assert.equal(r.snapshot().messages.find((x) => x.id === m.id)?.reactions, undefined);
+  assert.equal(r.tapback(b.id, m.id, "❤️"), null, "can't tapback a deleted message");
+});
+
+test("by default only the host and moderators can add or control videos", () => {
+  const r = mk();
+  const host = r.join("client-a-xxxxxxxxxx", "Host", "s1").member;
+  const viewer = r.join("client-b-xxxxxxxxxx", "Viewer", "s2").member;
+  assert.equal(r.settings().controls, "staff");
+  assert.throws(() => r.load(viewer.id, video("aaaaaaaaaaa")), /locked/);
+  assert.throws(() => r.enqueue(viewer.id, video("bbbbbbbbbbb")), /locked/);
+  const q = r.enqueue(host.id, video("ccccccccccc"));
+  r.vote(viewer.id, q.qid);
+  assert.equal(r.queueView()[0].votes.length, 1, "viewers can still vote");
+  r.setRole(host.id, viewer.id, "mod");
+  r.load(viewer.id, video("ddddddddddd"));
+  assert.equal(r.playbackView().video?.videoId, "ddddddddddd", "moderators can");
+});

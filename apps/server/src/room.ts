@@ -57,7 +57,8 @@ export class Room {
   startedAt: number | null;
   name: string;
   visibility: Visibility;
-  controls: ControlMode = "everyone";
+  /** Only the host (and moderators they appoint) add and control videos by default. */
+  controls: ControlMode = "staff";
   voice: VoiceMode = "speakers";
   passwordHash: string | null;
 
@@ -585,6 +586,26 @@ export class Room {
     return msg;
   }
 
+  /**
+   * Toggle a Tapback on a message. Each person has at most one per message:
+   * choosing the same one removes it, choosing another replaces it.
+   */
+  tapback(actorId: string, messageId: string, emoji: string): Record<string, string[]> | null {
+    this.requireMember(actorId);
+    const msg = this.messages.find((x) => x.id === messageId);
+    if (!msg || msg.deleted || msg.kind === "system") return null;
+    const r: Record<string, string[]> = {};
+    let hadSame = false;
+    for (const [e, ids] of Object.entries(msg.reactions ?? {})) {
+      if (e === emoji && ids.includes(actorId)) hadSame = true;
+      const rest = ids.filter((id) => id !== actorId);
+      if (rest.length) r[e] = rest;
+    }
+    if (!hadSame) r[emoji] = [...(r[emoji] ?? []), actorId];
+    msg.reactions = r;
+    return r;
+  }
+
   /** Delete a message: your own, or anyone's if you moderate chat. */
   deleteMessage(actorId: string, messageId: string): boolean {
     const actor = this.requireMember(actorId);
@@ -594,6 +615,7 @@ export class Room {
     msg.deleted = true;
     msg.text = "";
     msg.replyTo = undefined;
+    msg.reactions = undefined;
     // Quotes of the deleted message shouldn't keep its text either.
     for (const x of this.messages) if (x.replyTo?.id === messageId) x.replyTo = { ...x.replyTo, text: "" };
     return true;
@@ -663,7 +685,7 @@ export class Room {
       members: this.publicMembers(),
       queue: this.queueView(),
       playback: this.playbackView(),
-      messages: this.messages.slice(-100).map((m) => ({ ...m })),
+      messages: this.messages.slice(-100).map((m) => ({ ...m, reactions: m.reactions && { ...m.reactions } })),
     };
   }
 

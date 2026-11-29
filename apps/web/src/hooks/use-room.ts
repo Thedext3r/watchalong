@@ -153,6 +153,9 @@ export function useRoom(roomId: string) {
       setState((s) => (s ? { ...s, messages: [...s.messages.slice(-199), m] } : s)),
     );
     socket.on("chat:typing", (typing) => setState((s) => (s ? { ...s, typing } : s)));
+    socket.on("chat:tapbacks", ({ messageId, reactions }) =>
+      setState((s) => (s ? { ...s, messages: s.messages.map((m) => (m.id === messageId ? { ...m, reactions } : m)) } : s)),
+    );
     socket.on("chat:deleted", (id) =>
       setState((s) =>
         s
@@ -160,7 +163,7 @@ export function useRoom(roomId: string) {
               ...s,
               messages: s.messages.map((m) =>
                 m.id === id
-                  ? { ...m, deleted: true, text: "", replyTo: undefined }
+                  ? { ...m, deleted: true, text: "", replyTo: undefined, reactions: undefined }
                   : m.replyTo?.id === id
                     ? { ...m, replyTo: { ...m.replyTo, text: "" } }
                     : m,
@@ -256,6 +259,7 @@ export function useRoom(roomId: string) {
       sendChat: (text: string, kind: "chat" | "me" = "chat", replyTo?: string) =>
         withAck(t()?.emitWithAck("chat:send", { text, kind, replyTo })),
       deleteMessage: (messageId: string) => s()?.emit("chat:delete", { messageId }),
+      tapback: (messageId: string, emoji: string) => s()?.emit("chat:tapback", { messageId, emoji }),
       grant: (memberId: string, g: { chatMod?: boolean; speaker?: boolean }) => s()?.emit("member:grant", { memberId, ...g }),
       chatMute: (memberId: string, muted: boolean) => s()?.emit("member:chatMute", { memberId, muted }),
       setTyping: (typing: boolean) => s()?.emit("chat:typing", typing),

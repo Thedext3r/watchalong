@@ -1,4 +1,4 @@
-import { LIMITS, REACTIONS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
+import { LIMITS, REACTIONS, TAPBACKS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 import type { RoomManager } from "./manager.js";
@@ -39,6 +39,7 @@ const schemas = {
     replyTo: z.string().max(32).optional(),
   }),
   messageId: z.object({ messageId: z.string().max(32) }),
+  tapback: z.object({ messageId: z.string().max(32), emoji: z.string().max(8) }),
   grant: z.object({ memberId: z.string().max(32), chatMod: z.boolean().optional(), speaker: z.boolean().optional() }),
   chatMute: z.object({ memberId: z.string().max(32), muted: z.boolean() }),
   signal: z.object({
@@ -237,6 +238,15 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       const { messageId } = schemas.messageId.parse(raw);
       const { room, memberId } = ctx();
       if (room.deleteMessage(memberId, messageId)) io.to(room.id).emit("chat:deleted", messageId);
+    });
+
+    on("chat:tapback", (raw: unknown) => {
+      const p = schemas.tapback.parse(raw);
+      if (!(TAPBACKS as readonly string[]).includes(p.emoji)) return;
+      if (!limits.reaction.take(key)) return;
+      const { room, memberId } = ctx();
+      const reactions = room.tapback(memberId, p.messageId, p.emoji);
+      if (reactions) io.to(room.id).emit("chat:tapbacks", { messageId: p.messageId, reactions });
     });
 
     on("chat:typing", (typing: unknown) => {

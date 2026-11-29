@@ -50,7 +50,7 @@ export function AddVideoForm({
       <input
         value={url}
         onChange={(e) => setUrl(e.target.value)}
-        placeholder={disabled ? "The host has the remote" : "Paste a YouTube link"}
+        placeholder={disabled ? "Only the host can add videos" : "Paste a YouTube link"}
         disabled={disabled}
         aria-label="YouTube link"
         aria-invalid={invalid}
