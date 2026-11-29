@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, REACTIONS, TAPBACKS, type ChatMessage, type Member } from "@watchalong/shared";
-import { ArrowUp, ChevronDown, Reply, SmilePlus, Trash2, X } from "lucide-react";
+import { ChevronDown, CornerDownRight, Crown, MessageSquareText, Mic, Reply, Shield, Smile, SmilePlus, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { clockTime } from "@/lib/format";
@@ -38,10 +38,15 @@ interface Props {
   onSkip: () => void;
 }
 
-/** Messages from the same person within this window share one bubble group. */
-const GROUP_WINDOW_MS = 3 * 60_000;
-/** Show a centered timestamp when this much time passes between messages. */
-const TIME_GAP_MS = 15 * 60_000;
+/** Emoji offered by the picker inside the chat box. */
+const EMOJI = [
+  "😂", "🤣", "😭", "💀", "🔥", "❤️", "😍", "🥰", "😎", "🤔", "😮", "😱", "😡", "🥶", "🤯", "😴",
+  "👍", "👎", "👏", "🙌", "🫡", "🤝", "🙏", "💪", "💯", "👀", "🎉", "✨", "⚡", "🏆", "🎮", "⚽",
+  "🍿", "🎬", "🎤", "🎧", "📢", "🚀", "🐐", "🤡", "😈", "👑", "🥲", "😅", "🙃", "😏", "🤫", "🫠",
+];
+
+/** "5:21" style time for the compact chat rows. */
+const shortTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
 
 export function ChatPanel({
   messages,
@@ -66,8 +71,9 @@ export function ChatPanel({
   const [localNotes, setLocalNotes] = useState<ChatMessage[]>([]);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  /** Message whose Tapback picker is open. */
+  /** Message whose reaction picker is open. */
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Caret position, so we know which @-tag is being typed. */
@@ -234,6 +240,23 @@ export function ChatPanel({
       : [];
   const tagOpen = tagCandidates.length > 0;
 
+  /** Insert text at the caret (emoji picker, clicking a username). */
+  const insertAtCaret = (insert: string) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + insert + text.slice(end)).slice(0, LIMITS.chatMax);
+    const pos = Math.min(next.length, start + insert.length);
+    setText(next);
+    setCaret(pos);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(pos, pos);
+    });
+  };
+
+  const memberById = new Map(members.map((m) => [m.id, m]));
+
   const pickTag = (name: string) => {
     if (!tag) return;
     const before = text.slice(0, tag.start);
@@ -249,325 +272,277 @@ export function ChatPanel({
     });
   };
 
+  const roleBadges = (memberId: string | null) => {
+    const m = memberId ? memberById.get(memberId) : undefined;
+    if (!m) return null;
+    const list: { key: string; title: string; bg: string; icon: React.ReactNode }[] = [];
+    if (m.role === "host") list.push({ key: "host", title: "Host", bg: "#ff9f0a", icon: <Crown /> });
+    if (m.role === "mod") list.push({ key: "mod", title: "Moderator", bg: "#30d158", icon: <Shield /> });
+    if (m.chatMod) list.push({ key: "chatmod", title: "Chat Moderator", bg: "#bf5af2", icon: <MessageSquareText /> });
+    if (m.speaker) list.push({ key: "speaker", title: "Speaker", bg: "#0a84ff", icon: <Mic /> });
+    if (!list.length) return null;
+    return (
+      <span className="mr-1 inline-flex translate-y-[2px] gap-0.5">
+        {list.map((b) => (
+          <span
+            key={b.key}
+            title={b.title}
+            className="inline-grid size-4 place-items-center rounded-[4px] text-white [&_svg]:size-2.5"
+            style={{ background: b.bg }}
+          >
+            {b.icon}
+          </span>
+        ))}
+      </span>
+    );
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1">
         <div
           ref={listRef}
           onScroll={onScroll}
-          className="scrollbar-thin absolute inset-0 overflow-y-auto overscroll-contain px-3 pt-3 pb-2"
+          className="scrollbar-thin absolute inset-0 overflow-y-auto overscroll-contain px-1.5 pt-2 pb-1"
           role="log"
           aria-live="polite"
         >
           {all.length === 0 && (
             <div className="grid h-full place-items-center px-6 text-center">
               <div>
-                <p className="text-[15px] font-semibold">No messages yet</p>
-                <p className="mt-1 text-[13px] text-label-secondary">Say hello, or type / for commands.</p>
+                <p className="text-[15px] font-semibold">Welcome to the chat!</p>
+                <p className="mt-1 text-[13px] text-label-secondary">Say hi, @ to tag someone, or / for commands.</p>
               </div>
             </div>
           )}
 
-          {all.map((m, i) => {
-            const prev = all[i - 1];
-            const next = all[i + 1];
-            const showTime = !prev || m.ts - prev.ts > TIME_GAP_MS;
-            const timeStamp = showTime && (
-              <p className="my-3 text-center text-[11px] font-medium text-label-secondary">{clockTime(m.ts)}</p>
-            );
-
+          {all.map((m) => {
             if (m.kind === "system") {
               return (
-                <div key={m.id}>
-                  {timeStamp}
-                  <p className="mx-auto my-2 max-w-[85%] text-center text-[11px] leading-snug whitespace-pre-line text-label-secondary">
-                    {m.text}
-                  </p>
-                </div>
-              );
-            }
-            if (m.kind === "me") {
-              return (
-                <div key={m.id}>
-                  {timeStamp}
-                  <p className="my-2 text-center text-[13px] text-label-secondary italic">
-                    <span className="font-semibold not-italic" style={{ color: m.color }}>
-                      {m.name}
-                    </span>{" "}
-                    {m.text}
-                  </p>
-                </div>
+                <p key={m.id} className="px-2 py-1 text-[12px] leading-snug whitespace-pre-line text-label-secondary italic">
+                  {m.text}
+                </p>
               );
             }
 
-            const sameAsPrev =
-              !showTime &&
-              !m.replyTo &&
-              prev?.kind === "chat" &&
-              prev.memberId === m.memberId &&
-              m.ts - prev.ts < GROUP_WINDOW_MS;
-            const sameAsNext =
-              next?.kind === "chat" &&
-              !next.replyTo &&
-              next.memberId === m.memberId &&
-              next.ts - m.ts < GROUP_WINDOW_MS &&
-              next.ts - m.ts <= TIME_GAP_MS;
             const mine = m.memberId === selfId;
+            const highlight = !mine && !m.deleted && (tags(m.text, selfName) || m.replyTo?.memberId === selfId);
             const canDelete = !m.deleted && (mine || canModerate);
-            const replies = replyIndex.get(m.id);
             const taps = Object.entries(m.reactions ?? {})
               .filter(([, ids]) => ids.length > 0)
               .sort((a, b) => b[1].length - a[1].length);
-            const tapTotal = taps.reduce((n, [, ids]) => n + ids.length, 0);
             const myTap = taps.find(([, ids]) => ids.includes(selfId))?.[0];
-            const tapTitle = taps
-              .map(([e, ids]) => `${e} ${ids.map((id) => (id === selfId ? "You" : (nameOf.get(id) ?? "Someone"))).join(", ")}`)
-              .join("  ·  ");
-
+            const replies = replyIndex.get(m.id);
             const actionBtn =
-              "grid size-7 place-items-center rounded-full text-label-secondary transition-colors hover:bg-accent hover:text-foreground";
-            const actions = !m.deleted && (
-              <div
-                className={cn(
-                  "flex shrink-0 items-center gap-0.5 self-center opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100",
-                  (activeId === m.id || pickerFor === m.id) && "opacity-100",
-                  mine && "order-first",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setPickerFor((id) => (id === m.id ? null : m.id))}
-                  aria-label="Add a Tapback"
-                  aria-expanded={pickerFor === m.id}
-                  className={actionBtn}
-                >
-                  <SmilePlus className="size-3.5" />
-                </button>
-                <button type="button" onClick={() => startReply(m)} aria-label={`Reply to ${m.name}`} className={actionBtn}>
-                  <Reply className="size-3.5" />
-                </button>
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={() => onDelete(m.id)}
-                    aria-label="Delete message"
-                    className={cn(actionBtn, "hover:text-destructive")}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-
-            const quoteMine = m.replyTo?.memberId === selfId;
+              "grid size-7 place-items-center rounded-md text-label-secondary transition-colors hover:bg-accent hover:text-foreground";
 
             return (
-              <div key={m.id} id={`msg-${m.id}`} className="group/msg rounded-xl">
-                {timeStamp}
-                <div
-                  className={cn(
-                    "flex items-end gap-2",
-                    mine ? "justify-end" : "justify-start",
-                    sameAsPrev ? "mt-0.5" : "mt-2.5",
-                    taps.length > 0 && !m.replyTo && "mt-4",
+              <div
+                key={m.id}
+                id={`msg-${m.id}`}
+                onClick={() => setActiveId((id) => (id === m.id ? null : m.id))}
+                className={cn(
+                  "group/msg relative rounded-md px-2 py-[3px] transition-colors hover:bg-accent",
+                  highlight && "border-l-2 border-system-orange bg-system-orange/10 pl-[6px] hover:bg-system-orange/15",
+                  activeId === m.id && "bg-accent",
+                )}
+              >
+                {m.replyTo && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      jumpTo(m.replyTo!.id);
+                    }}
+                    className="flex w-full min-w-0 items-center gap-1 pb-0.5 text-left text-[12px] text-label-secondary hover:text-foreground"
+                  >
+                    <CornerDownRight className="size-3 shrink-0" />
+                    <span className="shrink-0">Replying to</span>
+                    <span className="shrink-0 font-semibold">@{m.replyTo.memberId === selfId ? selfName : m.replyTo.name}:</span>
+                    <span className="truncate">{m.replyTo.text || "message deleted"}</span>
+                  </button>
+                )}
+
+                <p className="text-[14px] leading-[1.45] break-words">
+                  <span className="mr-1.5 text-[11px] text-label-tertiary tabular-nums" title={clockTime(m.ts)}>
+                    {shortTime(m.ts)}
+                  </span>
+                  {roleBadges(m.memberId)}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!mine) insertAtCaret(`@${m.name} `);
+                    }}
+                    title={mine ? "You" : `Tag ${m.name}`}
+                    className="font-bold hover:underline"
+                    style={{ color: m.color }}
+                  >
+                    {m.name}
+                  </button>
+                  {m.kind === "me" ? (
+                    <span className="ml-1 italic" style={{ color: m.color }}>
+                      {m.text}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-label-secondary">: </span>
+                      {m.deleted ? (
+                        <span className="text-label-tertiary italic">&lt;message deleted&gt;</span>
+                      ) : (
+                        <span>{renderMentions(m.text, memberNames, selfName, false)}</span>
+                      )}
+                    </>
                   )}
-                >
-                  {!mine && (
-                    <div className="w-7 shrink-0">
-                      {!sameAsNext && <MemberAvatar name={m.name} color={m.color} size="sm" className="size-7" />}
-                    </div>
-                  )}
-                  <div className={cn("relative flex max-w-[78%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
-                    {!mine && !sameAsPrev && <span className="mb-0.5 ml-3 text-[11px] text-label-secondary">{m.name}</span>}
+                </p>
 
-                    {/* Inline reply, Apple Messages style: the original as a small faded bubble, joined by a thread line. */}
-                    {m.replyTo && (
-                      <div className={cn("relative", taps.length > 0 ? "mb-4" : "mb-1", mine ? "pr-3" : "pl-3")}>
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute top-1/2 w-3 border-label-tertiary",
-                            taps.length > 0 ? "h-[calc(50%+1.25rem)]" : "h-[calc(50%+0.5rem)]",
-                            mine ? "right-0.5 rounded-tr-[12px] border-t-2 border-r-2" : "left-0.5 rounded-tl-[12px] border-t-2 border-l-2",
-                          )}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => jumpTo(m.replyTo!.id)}
-                          className={cn(
-                            "block max-w-full rounded-[16px] px-3 py-1.5 text-left text-[13px] leading-snug opacity-75 transition-opacity hover:opacity-100",
-                            quoteMine ? "bg-primary/25 text-foreground" : "bg-bubble-other text-foreground",
-                          )}
-                        >
-                          <span className="block text-[11px] font-semibold text-label-secondary">
-                            {quoteMine ? "You" : m.replyTo.name}
-                          </span>
-                          <span className="line-clamp-2">{m.replyTo.text || "Message deleted"}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {m.deleted ? (
-                      <p className="rounded-[18px] border border-dashed border-separator px-3 py-[6px] text-[13px] text-label-secondary italic">
-                        Message deleted
-                      </p>
-                    ) : (
-                      <div className="relative">
-                        {/* Tapback picker */}
-                        {pickerFor === m.id && (
-                          <div
-                            role="menu"
-                            aria-label="Tapbacks"
-                            className={cn(
-                              "glass animate-bubble-in absolute bottom-full z-20 mb-2 flex gap-0.5 rounded-full bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10",
-                              mine ? "right-0" : "left-0",
-                            )}
-                          >
-                            {TAPBACKS.map((e) => (
-                              <button
-                                key={e}
-                                type="button"
-                                role="menuitemradio"
-                                onClick={() => {
-                                  onTapback(m.id, e);
-                                  setPickerFor(null);
-                                  setActiveId(null);
-                                }}
-                                aria-label={`Tapback ${e}`}
-                                aria-checked={myTap === e}
-                                className={cn(
-                                  "grid size-9 place-items-center rounded-full text-[19px] transition-transform duration-200 ease-apple hover:scale-125 active:scale-90",
-                                  myTap === e && "bg-primary",
-                                )}
-                              >
-                                {e}
-                              </button>
-                            ))}
-                          </div>
+                {(taps.length > 0 || replies) && !m.deleted && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {taps.map(([e, ids]) => (
+                      <button
+                        key={e}
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onTapback(m.id, e);
+                        }}
+                        title={ids.map((id) => (id === selfId ? "You" : (nameOf.get(id) ?? "Someone"))).join(", ")}
+                        className={cn(
+                          "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] font-semibold tabular-nums transition-colors",
+                          myTap === e ? "border-primary/60 bg-primary/15 text-primary" : "border-separator bg-fill/50 hover:bg-fill",
                         )}
-
-                        <div
-                          title={clockTime(m.ts)}
-                          onClick={() => setActiveId((id) => (id === m.id ? null : m.id))}
-                          onDoubleClick={() => onTapback(m.id, "❤️")}
-                          className={cn(
-                            "animate-bubble-in rounded-[18px] px-3 py-[7px] text-[15px] leading-[1.3] break-words whitespace-pre-wrap select-text",
-                            mine ? "bg-primary text-primary-foreground" : "bg-bubble-other text-foreground",
-                            mine && sameAsPrev && "rounded-tr-md",
-                            mine && sameAsNext && "rounded-br-md",
-                            !mine && sameAsPrev && "rounded-tl-md",
-                            !mine && sameAsNext && "rounded-bl-md",
-                          )}
-                        >
-                          {renderMentions(m.text, memberNames, selfName, mine)}
-                        </div>
-
-                        {/* Tapback badge, on the outer top corner like Messages */}
-                        {taps.length > 0 && (
-                          <button
-                            type="button"
-                            title={tapTitle}
-                            onClick={() => setPickerFor((id) => (id === m.id ? null : m.id))}
-                            className={cn(
-                              "animate-bubble-in absolute -top-3.5 flex h-6 items-center gap-0.5 rounded-full px-1.5 text-[13px] shadow-md ring-2 ring-background",
-                              mine ? "right-[calc(100%-14px)]" : "left-[calc(100%-14px)]",
-                              myTap ? "bg-primary text-primary-foreground" : "bg-bubble-other text-foreground",
-                            )}
-                          >
-                            {taps.slice(0, 3).map(([e]) => (
-                              <span key={e} className="leading-none">
-                                {e}
-                              </span>
-                            ))}
-                            {tapTotal > 1 && <span className="ml-0.5 text-[11px] font-semibold tabular-nums">{tapTotal}</span>}
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {replies && !m.deleted && (
+                      >
+                        <span className="text-[13px]">{e}</span>
+                        {ids.length}
+                      </button>
+                    ))}
+                    {replies && (
                       <button
                         type="button"
-                        onClick={() => jumpTo(replies.last)}
-                        className={cn("mt-0.5 text-[11px] font-semibold text-primary hover:underline", mine ? "mr-2" : "ml-2")}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          jumpTo(replies.last);
+                        }}
+                        className="ml-0.5 text-[12px] font-semibold text-primary hover:underline"
                       >
-                        {replies.count === 1 ? "1 Reply" : `${replies.count} Replies`}
+                        {replies.count === 1 ? "1 reply" : `${replies.count} replies`}
                       </button>
                     )}
                   </div>
-                  {actions}
-                </div>
+                )}
+
+                {/* Hover actions, top-right like stream chats */}
+                {!m.deleted && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={cn(
+                      "absolute -top-3 right-1 z-10 hidden items-center gap-0.5 rounded-lg bg-card p-0.5 shadow-apple ring-1 ring-black/5 group-hover/msg:flex dark:ring-white/10",
+                      (activeId === m.id || pickerFor === m.id) && "flex",
+                    )}
+                  >
+                    <button type="button" onClick={() => startReply(m)} aria-label={`Reply to ${m.name}`} className={actionBtn}>
+                      <Reply className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickerFor((id) => (id === m.id ? null : m.id))}
+                      aria-label="React to message"
+                      aria-expanded={pickerFor === m.id}
+                      className={actionBtn}
+                    >
+                      <SmilePlus className="size-3.5" />
+                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(m.id)}
+                        aria-label="Delete message"
+                        className={cn(actionBtn, "hover:text-destructive")}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                    {pickerFor === m.id && (
+                      <div
+                        role="menu"
+                        aria-label="Reactions"
+                        className="absolute top-full right-0 z-20 mt-1 flex gap-0.5 rounded-lg bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
+                      >
+                        {TAPBACKS.map((e) => (
+                          <button
+                            key={e}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={myTap === e}
+                            aria-label={`React with ${e}`}
+                            onClick={() => {
+                              onTapback(m.id, e);
+                              setPickerFor(null);
+                              setActiveId(null);
+                            }}
+                            className={cn(
+                              "grid size-8 place-items-center rounded-md text-[17px] transition-transform hover:scale-110 hover:bg-accent",
+                              myTap === e && "bg-primary/20",
+                            )}
+                          >
+                            {e}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
-
-          {typingIds.length > 0 && (
-            <div className="mt-2.5 flex items-end gap-2" aria-label={`${typingNames.join(", ")} typing`}>
-              <div className="w-7 shrink-0" />
-              <div className="flex flex-col items-start">
-                <span className="mb-0.5 ml-3 text-[11px] text-label-secondary">
-                  {typingNames.length === 1 ? typingNames[0] : `${typingNames.length} people`}
-                </span>
-                <div className="animate-bubble-in flex gap-1 rounded-[18px] bg-bubble-other px-3.5 py-3">
-                  <span className="size-2 animate-bounce rounded-full bg-label-secondary [animation-delay:-0.3s]" />
-                  <span className="size-2 animate-bounce rounded-full bg-label-secondary [animation-delay:-0.15s]" />
-                  <span className="size-2 animate-bounce rounded-full bg-label-secondary" />
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {!atBottom && (
           <button
             type="button"
             onClick={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" })}
-            className="glass absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover px-3 py-1.5 text-xs font-semibold text-primary shadow-apple ring-1 ring-black/5 dark:ring-white/10"
+            className="absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-apple"
           >
-            <ChevronDown className="size-3.5" /> New Messages
+            <ChevronDown className="size-3.5" /> More messages below
           </button>
         )}
       </div>
 
-      <div className="space-y-2 px-3 pt-1 pb-3">
-        {/* Tapback-style reaction bar */}
-        <div className="flex items-center justify-between rounded-full bg-fill/70 px-1.5 py-1 dark:bg-fill">
-          {REACTIONS.map((e) => (
-            <button
-              key={e}
-              type="button"
-              onClick={() => onReact(e)}
-              className="grid size-8 place-items-center rounded-full text-lg transition-transform duration-200 ease-apple hover:scale-125 active:scale-90"
-              aria-label={`React ${e}`}
-            >
-              {e}
-            </button>
-          ))}
-        </div>
+      <div className="space-y-2 border-t border-separator/60 px-2 pt-2 pb-2.5">
+        <p className="h-4 px-1 text-[12px] text-label-secondary" aria-live="polite">
+          {typingNames.length === 1
+            ? `${typingNames[0]} is typing…`
+            : typingNames.length === 2
+              ? `${typingNames[0]} and ${typingNames[1]} are typing…`
+              : typingNames.length > 2
+                ? "Several people are typing…"
+                : ""}
+        </p>
 
         {replyTo && (
-          <div className="animate-bubble-in flex items-center gap-2 rounded-2xl bg-fill/70 py-1.5 pr-1.5 pl-3 dark:bg-fill">
-            <Reply className="size-3.5 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12px] font-semibold text-primary">
-                Replying to {replyTo.memberId === selfId ? "yourself" : replyTo.name}
-              </p>
-              <p className="truncate text-[12px] text-label-secondary">{replyTo.text}</p>
-            </div>
+          <div className="flex items-center gap-2 rounded-lg bg-fill/70 py-1.5 pr-1.5 pl-2.5 dark:bg-fill">
+            <CornerDownRight className="size-3.5 shrink-0 text-primary" />
+            <p className="min-w-0 flex-1 truncate text-[12px]">
+              <span className="text-label-secondary">Replying to </span>
+              <span className="font-semibold">@{replyTo.memberId === selfId ? selfName : replyTo.name}</span>
+              <span className="text-label-secondary">: {replyTo.text}</span>
+            </p>
             <button
               type="button"
               onClick={() => setReplyTo(null)}
               aria-label="Cancel reply"
-              className="grid size-6 place-items-center rounded-full bg-fill-strong text-label-secondary"
+              className="grid size-6 place-items-center rounded-md text-label-secondary hover:bg-fill-strong"
             >
               <X className="size-3.5" />
             </button>
           </div>
         )}
+
         <form
           className="relative"
           onSubmit={(e) => {
             e.preventDefault();
+            setEmojiOpen(false);
             submit();
           }}
         >
@@ -575,9 +550,9 @@ export function ChatPanel({
             <div
               role="listbox"
               aria-label="Tag someone"
-              className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-2xl bg-popover p-1.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
+              className="absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-lg bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
             >
-              <p className="px-3 pt-1 pb-1.5 text-[11px] font-semibold text-label-secondary">Tag someone</p>
+              <p className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-label-secondary">Tag someone</p>
               {tagCandidates.map((m, i) => (
                 <button
                   key={m.id}
@@ -588,27 +563,25 @@ export function ChatPanel({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pickTag(m.name)}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[14px]",
+                    "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[14px]",
                     i === tagIdx && "bg-primary text-primary-foreground",
                   )}
                 >
                   <MemberAvatar name={m.name} color={m.color} size="sm" />
-                  <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{m.name}</span>
                   {!m.online && <span className="text-[11px] opacity-60">away</span>}
-                  {m.role !== "viewer" && (
-                    <span className="text-[11px] opacity-70">{m.role === "host" ? "Host" : "Moderator"}</span>
-                  )}
+                  {m.role !== "viewer" && <span className="text-[11px] opacity-70">{m.role === "host" ? "Host" : "Moderator"}</span>}
                 </button>
               ))}
             </div>
           )}
           {showCommands && matching.length > 0 && (
-            <div className="glass absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-2xl bg-popover p-1.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+            <div className="absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-lg bg-popover p-1 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
               {matching.map((c) => (
                 <button
                   key={c.cmd}
                   type="button"
-                  className="flex w-full items-baseline gap-2 rounded-xl px-3 py-2 text-left text-[13px] hover:bg-primary hover:text-primary-foreground"
+                  className="flex w-full items-baseline gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-primary hover:text-primary-foreground"
                   onClick={() => setText(c.args ? `${c.cmd} ` : c.cmd)}
                 >
                   <span className="font-semibold">{c.cmd}</span>
@@ -618,51 +591,106 @@ export function ChatPanel({
               ))}
             </div>
           )}
-          <input
-            ref={inputRef}
-            value={text}
-            disabled={chatMuted}
-            onKeyDown={(e) => {
-              if (tagOpen) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const d = e.key === "ArrowDown" ? 1 : -1;
-                  setTagIdx((i) => (i + d + tagCandidates.length) % tagCandidates.length);
-                  return;
-                }
-                if (e.key === "Enter" || e.key === "Tab") {
-                  e.preventDefault();
-                  pickTag(tagCandidates[Math.min(tagIdx, tagCandidates.length - 1)].name);
-                  return;
+          {emojiOpen && (
+            <div className="absolute right-0 bottom-full z-10 mb-2 w-full rounded-lg bg-popover p-2 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+              <p className="px-1 pb-1.5 text-[11px] font-semibold text-label-secondary">Emoji</p>
+              <div className="grid grid-cols-8 gap-0.5">
+                {EMOJI.map((e) => (
+                  <button
+                    key={e}
+                    type="button"
+                    onMouseDown={(ev) => ev.preventDefault()}
+                    onClick={() => insertAtCaret(e)}
+                    className="grid aspect-square place-items-center rounded-md text-xl transition-transform hover:scale-110 hover:bg-accent"
+                    aria-label={`Insert ${e}`}
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="relative">
+            <input
+              ref={inputRef}
+              value={text}
+              disabled={chatMuted}
+              onKeyDown={(e) => {
+                if (tagOpen) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const d = e.key === "ArrowDown" ? 1 : -1;
+                    setTagIdx((i) => (i + d + tagCandidates.length) % tagCandidates.length);
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    pickTag(tagCandidates[Math.min(tagIdx, tagCandidates.length - 1)].name);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setDismissedTag(tag?.start ?? null);
+                    return;
+                  }
                 }
                 if (e.key === "Escape") {
-                  e.preventDefault();
-                  setDismissedTag(tag?.start ?? null);
-                  return;
+                  if (emojiOpen) setEmojiOpen(false);
+                  else if (replyTo) setReplyTo(null);
                 }
-              }
-              if (e.key === "Escape" && replyTo) setReplyTo(null);
-            }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-            onChange={(e) => handleChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-            onBlur={() => {
-              lastTypingSent.current = 0;
-              onTyping(false);
-            }}
-            maxLength={LIMITS.chatMax}
-            placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Reply" : "Message, or @ to tag someone"}
-            aria-label="Chat message"
-            suppressHydrationWarning
-            className="h-9 w-full rounded-full border border-separator bg-card pr-10 pl-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 placeholder:text-label-secondary focus:border-primary/50 focus:ring-4 focus:ring-ring/20 disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            disabled={!text.trim()}
-            aria-label="Send"
-            className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-primary text-primary-foreground transition-[transform,opacity] duration-200 ease-apple active:scale-90 disabled:scale-75 disabled:opacity-0"
-          >
-            <ArrowUp className="size-4" strokeWidth={2.75} />
-          </button>
+              }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              onChange={(e) => handleChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+              onBlur={() => {
+                lastTypingSent.current = 0;
+                onTyping(false);
+              }}
+              maxLength={LIMITS.chatMax}
+              placeholder={chatMuted ? "A moderator muted you in chat" : replyTo ? "Send a reply" : "Send a message"}
+              aria-label="Chat message"
+              suppressHydrationWarning
+              className="h-10 w-full rounded-lg border border-transparent bg-fill pr-10 pl-3 text-[14px] outline-none transition-[border-color,background-color] duration-200 placeholder:text-label-secondary focus:border-primary/60 focus:bg-card disabled:opacity-60"
+            />
+            <button
+              type="button"
+              onClick={() => setEmojiOpen((o) => !o)}
+              aria-label="Emoji"
+              aria-expanded={emojiOpen}
+              disabled={chatMuted}
+              className={cn(
+                "absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-label-secondary hover:bg-fill-strong hover:text-foreground",
+                emojiOpen && "bg-fill-strong text-foreground",
+              )}
+            >
+              <Smile className="size-[18px]" />
+            </button>
+          </div>
+
+          <div className="mt-2 flex items-center gap-1">
+            {/* Quick reactions that float over the video */}
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label="React on the video">
+              {REACTIONS.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  onClick={() => onReact(e)}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-[16px] transition-transform duration-150 hover:scale-125 hover:bg-accent active:scale-90"
+                  aria-label={`React ${e}`}
+                  title="Send a reaction to the video"
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+            <button
+              type="submit"
+              disabled={!text.trim() || chatMuted}
+              className="h-8 shrink-0 rounded-md bg-system-green px-4 text-[13px] font-bold text-black transition-[opacity,transform] active:scale-95 disabled:opacity-40"
+            >
+              Chat
+            </button>
+          </div>
         </form>
       </div>
     </div>
