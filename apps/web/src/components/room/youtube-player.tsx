@@ -10,6 +10,7 @@ import {
   Minimize,
   Pause,
   Play,
+  Settings2,
   SkipForward,
   Tv,
   Volume1,
@@ -54,6 +55,21 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
+
+/** YouTube's quality ids, shown the way people know them. */
+const QUALITY_LABEL: Record<string, string> = {
+  tiny: "144p",
+  small: "240p",
+  medium: "360p",
+  large: "480p",
+  hd720: "720p",
+  hd1080: "1080p",
+  hd1440: "1440p",
+  hd2160: "4K",
+  highres: "8K",
+};
+const qualityLabel = (q?: string | null) => (q ? (QUALITY_LABEL[q] ?? null) : null);
+const isHd = (q: string | null) => q !== null && q !== "144p" && q !== "240p" && q !== "360p" && q !== "480p";
 
 /**
  * Captions are a player "module". The calls are undocumented but stable, and they
@@ -129,6 +145,13 @@ export function YouTubePlayer({
   const [captions, setCaptions] = useState(false);
   const captionsRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [quality, setQuality] = useState<string | null>(null);
+  /**
+   * Embeds can't set quality from code, but YouTube remembers a quality picked in its
+   * own settings menu (per browser, for every later video). This mode briefly brings
+   * YouTube's controls back so the viewer can pick one, then hides them again.
+   */
+  const [ytMenu, setYtMenu] = useState(false);
   const [scrub, setScrub] = useState<number | null>(null);
   // This component only mounts after joining (client-side), so reading storage here is safe.
   const [volume, setVolume] = useState(() => {
@@ -170,19 +193,20 @@ export function YouTubePlayer({
     }
   }
 
-  // Create the player once.
+  // Create the player (again when switching YouTube's own controls on or off).
   useEffect(() => {
     let cancelled = false;
+    const mount = mountRef.current;
     loadYouTubeApi().then((YTApi) => {
-      if (cancelled || !mountRef.current) return;
+      if (cancelled || !mount) return;
       const el = document.createElement("div");
-      mountRef.current.appendChild(el);
+      mount.appendChild(el);
       playerRef.current = new YTApi.Player(el, {
         width: "100%",
         height: "100%",
         playerVars: {
           cc_load_policy: 0,
-          controls: 0,
+          controls: ytMenu ? 1 : 0,
           disablekb: 1,
           fs: 0,
           iv_load_policy: 3,
@@ -211,6 +235,7 @@ export function YouTubePlayer({
             }
             if (e.data === PS.ENDED) endedRef.current(pbRef.current.loadId);
           },
+          onPlaybackQualityChange: (e) => setQuality(qualityLabel(e.data as unknown as string)),
           onError: (e) => {
             const code = e.data as number;
             setError(
@@ -227,12 +252,17 @@ export function YouTubePlayer({
     return () => {
       cancelled = true;
       readyRef.current = false;
+      setReady(false);
+      setYtState(PS.UNSTARTED);
+      // The next player starts empty, so the room's video gets loaded into it again.
+      loadedRef.current = -1;
       try {
         playerRef.current?.destroy();
       } catch {}
       playerRef.current = null;
+      if (mount) mount.innerHTML = "";
     };
-  }, []);
+  }, [ytMenu]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -336,7 +366,10 @@ export function YouTubePlayer({
     const tick = setInterval(() => {
       reconcile();
       const p = playerRef.current;
-      if (p && readyRef.current) setTime(p.getCurrentTime() || 0);
+      if (p && readyRef.current) {
+        setTime(p.getCurrentTime() || 0);
+        setQuality(qualityLabel(p.getPlaybackQuality?.()));
+      }
     }, 500);
     return () => clearInterval(tick);
   }, [ready, reconcile]);
@@ -405,7 +438,7 @@ export function YouTubePlayer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget || ytMenu) return;
     const k = e.key.toLowerCase();
     if (k === " " || k === "k") {
       e.preventDefault();
@@ -451,12 +484,26 @@ export function YouTubePlayer({
       */}
       {playback.video &&
         !error &&
+        !ytMenu &&
         ((!playback.playing && (ytState === PS.PAUSED || ytState === PS.CUED)) || ytState === PS.ENDED) && (
         <div className="animate-in fade-in-0 pointer-events-none absolute inset-0 bg-black/45 backdrop-blur-2xl duration-300" aria-hidden />
       )}
 
       {/* Click shield: keeps clicks out of the iframe so every action goes through room sync. */}
-      <div className="absolute inset-0" onClick={togglePlay} onDoubleClick={toggleFullscreen} aria-hidden />
+      {!ytMenu && <div className="absolute inset-0" onClick={togglePlay} onDoubleClick={toggleFullscreen} aria-hidden />}
+
+      {ytMenu && (
+        <div className="glass-dark animate-in fade-in-0 slide-in-from-top-2 absolute top-3 right-3 left-3 z-30 flex items-center gap-3 rounded-2xl py-2 pr-2 pl-4 text-white shadow-xl duration-300 sm:left-auto sm:max-w-md">
+          <Settings2 className="size-4 shrink-0 text-white/70" />
+          <p className="min-w-0 flex-1 text-[13px] leading-snug text-white/85">
+            Tap the <span className="font-semibold text-white">gear</span> in YouTube&apos;s controls, then{" "}
+            <span className="font-semibold text-white">Quality</span>. Your pick sticks for every video.
+          </p>
+          <Button size="sm" className="shrink-0 bg-white text-black hover:bg-white/90" onClick={() => setYtMenu(false)}>
+            Done
+          </Button>
+        </div>
+      )}
 
       {!playback.video && (
         <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_top,#2c2c2e,#000_70%)] p-6 text-center">
@@ -506,7 +553,7 @@ export function YouTubePlayer({
         </button>
       )}
 
-      {playback.video && (
+      {playback.video && !ytMenu && (
         <>
           {/* Center transport, Apple TV style */}
           <div
@@ -615,6 +662,30 @@ export function YouTubePlayer({
                 </span>
               )}
               <div className="ml-auto flex items-center">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setYtMenu(true)}
+                      aria-label={quality ? `Playing in ${quality}. Change quality` : "Change quality"}
+                      className={cn(glassBtn, "h-8 rounded-full px-1.5")}
+                    >
+                      {quality ? (
+                        <span
+                          className={cn(
+                            "inline-flex h-5 items-center rounded-[5px] px-1.5 text-[11px] leading-none font-semibold tabular-nums tracking-wide",
+                            isHd(quality) ? "bg-white text-black" : "bg-white/20 text-white",
+                          )}
+                        >
+                          {quality}
+                        </span>
+                      ) : (
+                        <Settings2 className="size-[18px]" />
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>Change quality</TooltipContent>
+                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
