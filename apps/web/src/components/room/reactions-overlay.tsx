@@ -14,7 +14,7 @@ export function ReactionsOverlay({ reactions }: { reactions: FloatingReaction[] 
           className="animate-float-up absolute bottom-20 flex flex-col items-center sm:bottom-24"
           style={{ right: 12 + r.x, ["--sway" as string]: `${r.sway}px` }}
         >
-          <span className="text-3xl drop-shadow-lg sm:text-4xl">{r.emoji}</span>
+          <span className="text-xl opacity-80 drop-shadow-lg sm:text-2xl">{r.emoji}</span>
           {r.name && (
             <span className="mt-0.5 max-w-20 truncate rounded-full bg-black/60 px-1.5 py-px text-[10px] font-medium text-white">
               {r.name}
