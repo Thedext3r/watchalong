@@ -34,6 +34,43 @@ export interface CreateRoomInput {
   videoUrl?: string;
 }
 
+export interface AdminRoomSummary extends RoomSummary {
+  upcoming: boolean;
+  startedAt: number | null;
+}
+
+export interface AdminTrafficLocation {
+  key: string;
+  city: string;
+  country: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+  isLocal?: boolean;
+  activeCount: number;
+  visitCount: number;
+  lastSeen: number;
+}
+
+export interface AdminStats {
+  serverTime: number;
+  uptime: number;
+  durable: boolean;
+  totals: {
+    liveRooms: number;
+    upcomingRooms: number;
+    totalRooms: number;
+    totalMembersOnline: number;
+    activeConnections: number;
+  };
+  rooms: AdminRoomSummary[];
+  traffic: {
+    activeSockets: number;
+    totalVisits: number;
+    locations: AdminTrafficLocation[];
+  };
+}
+
 export const api = {
   listRooms: () => request<{ rooms: RoomSummary[]; upcoming: RoomSummary[] }>("/api/rooms"),
   getRoom: (id: string) => request<{ room: RoomSummary }>(`/api/rooms/${encodeURIComponent(id)}`).then((r) => r.room),
@@ -43,4 +80,8 @@ export const api = {
       // The creator's key lets the server give them host whenever they're in the room.
       body: JSON.stringify({ ...input, ownerKey: getClientKey() }),
     }).then((r) => r.id),
+  getAdminStats: (password: string) =>
+    request<AdminStats>("/api/admin/stats", {
+      headers: { "X-Admin-Password": password },
+    }),
 };
