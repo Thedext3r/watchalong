@@ -293,7 +293,6 @@ http.listen(PORT, () => {
     node: process.version,
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7),
   });
-  if (!process.env.ADMIN_PASSWORD) logWarn("config.admin_password_default", { note: "Set ADMIN_PASSWORD; the built-in default is public in the repo." });
 });
 
 // Heartbeat: load and memory every 5 minutes, so slowdowns and leaks show up in the logs.
