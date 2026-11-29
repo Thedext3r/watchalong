@@ -1,0 +1,19 @@
+{
+  "name": "watchalong",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@watchalong/server & npm run dev --workspace=web; wait",
+    "dev:web": "npm run dev --workspace=web",
+    "dev:server": "npm run dev --workspace=@watchalong/server",
+    "build": "npm run build --workspace=@watchalong/server && npm run build --workspace=web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspace=web"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}

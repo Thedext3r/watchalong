@@ -1,0 +1,109 @@
+"use client";
+
+import type { RoomSummary } from "@watchalong/shared";
+import { ChevronRight, Tv } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
+import { CreateRoomDialog } from "./create-room-dialog";
+
+/** Apple TV-style horizontal shelf of public rooms. */
+export function LiveRooms() {
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setRooms(await api.listRooms());
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+      setRooms((r) => r ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    api
+      .listRooms()
+      .then(setRooms)
+      .catch((e: Error) => {
+        setError(e.message);
+        setRooms([]);
+      });
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 15_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  return (
+    <section id="live" className="scroll-mt-16 py-20">
+      <div className="mx-auto flex max-w-5xl items-end justify-between gap-4 px-5">
+        <div>
+          <h2 className="text-display text-3xl sm:text-4xl">Live Now.</h2>
+          <p className="mt-2 text-[17px] text-muted-foreground">Public rooms you can drop into right now.</p>
+        </div>
+      </div>
+
+      {rooms === null ? (
+        <div className="mx-auto mt-8 flex max-w-5xl gap-5 overflow-hidden px-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="w-72 shrink-0">
+              <div className="aspect-video animate-pulse rounded-2xl bg-fill" />
+              <div className="mt-3 h-4 w-40 animate-pulse rounded bg-fill" />
+            </div>
+          ))}
+        </div>
+      ) : rooms.length === 0 ? (
+        <div className="mx-auto mt-8 max-w-5xl px-5">
+          <div className="flex flex-col items-center gap-4 rounded-[28px] bg-card px-6 py-14 text-center shadow-apple">
+            <div className="grid size-14 place-items-center rounded-2xl bg-fill">
+              <Tv className="size-6 text-muted-foreground" />
+            </div>
+            <div>
+              <p className="text-[17px] font-semibold">{error ? "Can't reach the server" : "It's quiet right now"}</p>
+              <p className="mx-auto mt-1 max-w-sm text-[15px] text-muted-foreground">
+                {error ?? "Start a room and turn on Show in Live Now. It will appear here for everyone."}
+              </p>
+            </div>
+            <CreateRoomDialog>
+              <Button variant="tinted">Start a Room</Button>
+            </CreateRoomDialog>
+          </div>
+        </div>
+      ) : (
+        <div className="scrollbar-none mt-8 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-px-5 px-[max(1.25rem,calc((100vw-64rem)/2+1.25rem))] pb-4">
+          {rooms.map((r) => (
+            <Link key={r.id} href={`/r/${r.id}`} className="group w-72 shrink-0 snap-start outline-none sm:w-80">
+              <div className="relative aspect-video overflow-hidden rounded-2xl bg-fill shadow-apple transition-transform duration-500 ease-apple group-hover:scale-[1.02] group-focus-visible:ring-4 group-focus-visible:ring-ring/40">
+                {r.nowPlaying ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={r.nowPlaying.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
+                ) : (
+                  <div className="grid size-full place-items-center">
+                    <Tv className="size-8 text-muted-foreground" />
+                  </div>
+                )}
+                <span className="glass-dark absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-white">
+                  <span className="size-1.5 rounded-full bg-system-red" /> LIVE · {r.memberCount}
+                </span>
+              </div>
+              <p className="mt-3 truncate text-[15px] font-semibold">{r.name}</p>
+              <p className="truncate text-[13px] text-muted-foreground">
+                {r.nowPlaying ? r.nowPlaying.title : "Choosing what to watch"}
+              </p>
+            </Link>
+          ))}
+          <div className="w-1 shrink-0" />
+        </div>
+      )}
+
+      {rooms && rooms.length > 0 && (
+        <div className="mx-auto mt-4 max-w-5xl px-5">
+          <Button variant="link" className="px-0 text-[15px]" onClick={load}>
+            Refresh <ChevronRight className="size-4" />
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

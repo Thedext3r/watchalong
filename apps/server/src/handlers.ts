@@ -1,0 +1,448 @@
+import { LIMITS, REACTIONS, parseYouTubeId, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
+import type { Server, Socket } from "socket.io";
+import { z } from "zod";
+import type { RoomManager } from "./manager.js";
+import { RoomError, type Room } from "./room.js";
+import { RateLimiter, cleanText, hashPassword, verifyPassword } from "./util.js";
+import { VideoError, fetchVideoInfo } from "./youtube.js";
+
+interface SocketData {
+  clientKey: string;
+  roomId?: string;
+  memberId?: string;
+}
+
+export type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+/** How long a disconnected member keeps their seat (and role) before being removed. */
+const RECONNECT_GRACE_MS = 20_000;
+
+const limits = {
+  chat: new RateLimiter(8, 1),
+  reaction: new RateLimiter(12, 3),
+  player: new RateLimiter(20, 2),
+  queue: new RateLimiter(10, 0.5),
+  join: new RateLimiter(6, 0.2),
+  signal: new RateLimiter(200, 50),
+};
+
+const schemas = {
+  join: z.object({
+    roomId: z.string().regex(/^[a-z0-9]{4,16}$/),
+    name: z.string().max(100),
+    password: z.string().max(LIMITS.passwordMax).optional(),
+  }),
+  chat: z.object({
+    text: z.string().max(2000),
+    kind: z.enum(["chat", "me"]).optional(),
+    replyTo: z.string().max(32).optional(),
+  }),
+  messageId: z.object({ messageId: z.string().max(32) }),
+  grant: z.object({ memberId: z.string().max(32), chatMod: z.boolean().optional(), speaker: z.boolean().optional() }),
+  chatMute: z.object({ memberId: z.string().max(32), muted: z.boolean() }),
+  signal: z.object({
+    to: z.string().max(32),
+    data: z.union([
+      z.object({ type: z.enum(["offer", "answer"]), sdp: z.string().max(20_000) }),
+      z.object({
+        type: z.literal("candidate"),
+        candidate: z.object({
+          candidate: z.string().max(1000).optional(),
+          sdpMid: z.string().max(64).nullable().optional(),
+          sdpMLineIndex: z.number().int().nullable().optional(),
+          usernameFragment: z.string().max(256).nullable().optional(),
+        }),
+      }),
+    ]),
+  }),
+  position: z.object({ position: z.number().finite() }),
+  url: z.object({ url: z.string().min(1).max(500) }),
+  qid: z.object({ qid: z.string().max(32) }),
+  loadId: z.object({ loadId: z.number().int() }),
+  memberId: z.object({ memberId: z.string().max(32) }),
+  role: z.object({ memberId: z.string().max(32), role: z.enum(["mod", "viewer"]) }),
+  settings: z.object({
+    name: z.string().max(200).optional(),
+    visibility: z.enum(["public", "private"]).optional(),
+    controls: z.enum(["everyone", "staff"]).optional(),
+    voice: z.enum(["everyone", "speakers"]).optional(),
+    password: z.string().max(LIMITS.passwordMax).nullable().optional(),
+  }),
+};
+
+export function registerHandlers(io: IO, rooms: RoomManager) {
+  const removalTimers = new Map<string, NodeJS.Timeout>();
+  const timerKey = (roomId: string, memberId: string) => `${roomId}:${memberId}`;
+
+  const emitMembers = (room: Room) => io.to(room.id).emit("room:members", room.publicMembers());
+  const emitQueue = (room: Room) => io.to(room.id).emit("room:queue", room.queueView());
+  const emitPlayback = (room: Room) => io.to(room.id).emit("room:playback", room.playbackView());
+  const emitSystem = (room: Room, text: string) => io.to(room.id).emit("chat:message", room.system(text));
+
+  function removeMember(room: Room, memberId: string, reason: "left" | "kicked") {
+    removalTimers.delete(timerKey(room.id, memberId));
+    const { removed, promoted } = room.remove(memberId);
+    if (!removed) return;
+    if (reason === "left") emitSystem(room, `${removed.name} left`);
+    if (promoted) emitSystem(room, `${promoted.name} is now the host`);
+    emitMembers(room);
+    io.to(room.id).emit("chat:typing", room.typingIds());
+  }
+
+  /** Detach this socket from its room; optionally remove the member immediately. */
+  function leaveCurrent(socket: S, immediate: boolean) {
+    const { roomId, memberId } = socket.data;
+    socket.data.roomId = undefined;
+    socket.data.memberId = undefined;
+    if (!roomId || !memberId) return;
+    socket.leave(roomId);
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const wasInVoice = room.get(memberId)?.voiceSocket === socket.id;
+    const lastSocket = room.detach(memberId, socket.id);
+    if (!lastSocket) {
+      // Another tab is still connected, but this one may have been the voice tab.
+      if (wasInVoice) emitMembers(room);
+      return;
+    }
+    if (immediate) return removeMember(room, memberId, "left");
+    emitMembers(room); // show as offline during the grace period
+    const key = timerKey(roomId, memberId);
+    clearTimeout(removalTimers.get(key));
+    removalTimers.set(
+      key,
+      setTimeout(() => {
+        const m = room.get(memberId);
+        if (m && !m.online) removeMember(room, memberId, "left");
+      }, RECONNECT_GRACE_MS),
+    );
+  }
+
+  io.on("connection", (socket) => {
+    const key = socket.data.clientKey;
+
+    /** Resolve the caller's room + member id, or throw. */
+    const ctx = () => {
+      const room = socket.data.roomId ? rooms.get(socket.data.roomId) : undefined;
+      const memberId = socket.data.memberId;
+      if (!room || !memberId) throw new RoomError("Join a room first.");
+      return { room, memberId };
+    };
+
+    /** Wrap a handler: validate input, map RoomErrors to acks or notices. */
+    function on<A extends unknown[]>(
+      event: keyof ClientToServerEvents,
+      fn: (...args: A) => unknown | Promise<unknown>,
+    ) {
+      socket.on(event, async (...args: unknown[]) => {
+        const last = args[args.length - 1];
+        const ack = typeof last === "function" ? (last as (r: unknown) => void) : null;
+        try {
+          const result = await fn(...(args as A));
+          ack?.({ ok: true, ...(result && typeof result === "object" ? result : {}) });
+        } catch (e) {
+          const msg =
+            e instanceof RoomError || e instanceof VideoError
+              ? e.message
+              : e instanceof z.ZodError
+                ? "Invalid request."
+                : "Something went wrong.";
+          if (!(e instanceof RoomError || e instanceof VideoError || e instanceof z.ZodError)) console.error(event, e);
+          if (ack) ack({ ok: false, error: msg });
+          else socket.emit("server:notice", { level: "error", text: msg });
+        }
+      });
+    }
+
+    const rate = (limiter: RateLimiter) => {
+      if (!limiter.take(key)) throw new RoomError("Slow down a little.");
+    };
+
+    socket.on("time:sync", (ack) => typeof ack === "function" && ack(Date.now()));
+
+    on("room:join", async (raw: unknown) => {
+      rate(limits.join);
+      const p = schemas.join.parse(raw);
+      const room = rooms.get(p.roomId);
+      if (!room) throw new RoomError("This room doesn't exist or has closed.");
+
+      const name = cleanText(p.name, LIMITS.nameMax);
+      const returning = room.memberByClient(key);
+      if (room.isBanned(key)) throw new RoomError("You were removed from this room.");
+      if (room.passwordHash && !returning) {
+        if (!p.password) throw new RoomError("PASSWORD_REQUIRED");
+        if (!(await verifyPassword(p.password, room.passwordHash))) throw new RoomError("Wrong password.");
+      }
+
+      if (socket.data.roomId && socket.data.roomId !== room.id) leaveCurrent(socket, true);
+      const { member, isNew } = room.join(key, name, socket.id);
+      clearTimeout(removalTimers.get(timerKey(room.id, member.id)));
+      removalTimers.delete(timerKey(room.id, member.id));
+
+      socket.data.roomId = room.id;
+      socket.data.memberId = member.id;
+      await socket.join(room.id);
+
+      if (isNew) emitSystem(room, `${member.name} joined`);
+      emitMembers(room);
+      return { selfId: member.id, snapshot: room.snapshot() };
+    });
+
+    on("room:leave", () => leaveCurrent(socket, true));
+
+    on("room:settings", async (raw: unknown) => {
+      const p = schemas.settings.parse(raw);
+      const { room, memberId } = ctx();
+      const name = p.name !== undefined ? cleanText(p.name, LIMITS.roomNameMax) || room.name : undefined;
+      room.updateSettings(memberId, { name, visibility: p.visibility, controls: p.controls, voice: p.voice });
+      if (p.password !== undefined) {
+        room.passwordHash = p.password ? await hashPassword(p.password) : null;
+      }
+      io.to(room.id).emit("room:settings", room.settings());
+      if (p.controls) emitSystem(room, p.controls === "staff" ? "Playback is now limited to the host and moderators" : "Everyone can control playback");
+      if (p.voice) {
+        emitSystem(room, p.voice === "speakers" ? "Only speakers can talk in voice now" : "Everyone can talk in voice now");
+        emitMembers(room);
+      }
+    });
+
+    on("chat:send", (raw: unknown) => {
+      rate(limits.chat);
+      const p = schemas.chat.parse(raw);
+      const { room, memberId } = ctx();
+      const text = cleanText(p.text, LIMITS.chatMax);
+      if (!text) return;
+      io.to(room.id).emit("chat:message", room.chat(memberId, p.kind ?? "chat", text, p.replyTo));
+      io.to(room.id).emit("chat:typing", room.setTyping(memberId, false));
+    });
+
+    on("chat:delete", (raw: unknown) => {
+      const { messageId } = schemas.messageId.parse(raw);
+      const { room, memberId } = ctx();
+      if (room.deleteMessage(memberId, messageId)) io.to(room.id).emit("chat:deleted", messageId);
+    });
+
+    on("chat:typing", (typing: unknown) => {
+      const { room, memberId } = ctx();
+      const before = room.typingIds().includes(memberId);
+      const ids = room.setTyping(memberId, typing === true);
+      if (before !== (typing === true)) socket.to(room.id).emit("chat:typing", ids);
+    });
+
+    on("reaction:send", (emoji: unknown) => {
+      if (typeof emoji !== "string" || !(REACTIONS as readonly string[]).includes(emoji)) return;
+      if (!limits.reaction.take(key)) return; // silently drop spam
+      const { room, memberId } = ctx();
+      io.to(room.id).emit("reaction", { emoji, memberId, id: Math.random().toString(36).slice(2) });
+    });
+
+    // ----- playback -----
+
+    on("player:load", async (raw: unknown) => {
+      rate(limits.queue);
+      const { url } = schemas.url.parse(raw);
+      const { room, memberId } = ctx();
+      room.requireControl(memberId);
+      const id = parseYouTubeId(url);
+      if (!id) throw new RoomError("That doesn't look like a YouTube link.");
+      const video = await fetchVideoInfo(id);
+      const m = room.requireMember(memberId);
+      room.load(memberId, video);
+      emitPlayback(room);
+      emitSystem(room, `${m.name} started “${video.title}”`);
+    });
+
+    for (const action of ["play", "pause", "seek"] as const) {
+      on(`player:${action}`, (raw: unknown) => {
+        rate(limits.player);
+        const { position } = schemas.position.parse(raw);
+        const { room, memberId } = ctx();
+        room[action](memberId, position);
+        emitPlayback(room);
+      });
+    }
+
+    on("player:ended", (raw: unknown) => {
+      const { loadId } = schemas.loadId.parse(raw);
+      const { room, memberId } = ctx();
+      if (room.ended(memberId, loadId)) {
+        emitPlayback(room);
+        emitQueue(room);
+      }
+    });
+
+    on("player:live", (raw: unknown) => {
+      const { loadId } = schemas.loadId.parse(raw);
+      const { room, memberId } = ctx();
+      if (room.markLive(memberId, loadId)) emitPlayback(room);
+    });
+
+    // ----- queue -----
+
+    on("queue:add", async (raw: unknown) => {
+      rate(limits.queue);
+      const { url } = schemas.url.parse(raw);
+      const { room, memberId } = ctx();
+      room.requireControl(memberId);
+      const id = parseYouTubeId(url);
+      if (!id) throw new RoomError("That doesn't look like a YouTube link.");
+      const video = await fetchVideoInfo(id);
+      const item = room.enqueue(memberId, video);
+      const started = room.autostartIfIdle();
+      emitQueue(room);
+      if (started) emitPlayback(room);
+      emitSystem(room, `${item.addedByName} queued “${item.title}”`);
+    });
+
+    on("queue:remove", (raw: unknown) => {
+      const { qid } = schemas.qid.parse(raw);
+      const { room, memberId } = ctx();
+      room.removeFromQueue(memberId, qid);
+      emitQueue(room);
+    });
+
+    on("queue:vote", (raw: unknown) => {
+      rate(limits.player);
+      const { qid } = schemas.qid.parse(raw);
+      const { room, memberId } = ctx();
+      room.vote(memberId, qid);
+      emitQueue(room);
+    });
+
+    on("queue:playNow", (raw: unknown) => {
+      const { qid } = schemas.qid.parse(raw);
+      const { room, memberId } = ctx();
+      room.playNow(memberId, qid);
+      emitQueue(room);
+      emitPlayback(room);
+    });
+
+    on("queue:skip", () => {
+      rate(limits.player);
+      const { room, memberId } = ctx();
+      const m = room.requireMember(memberId);
+      room.skip(memberId);
+      emitQueue(room);
+      emitPlayback(room);
+      emitSystem(room, `${m.name} skipped`);
+    });
+
+    on("queue:clear", () => {
+      const { room, memberId } = ctx();
+      room.clearQueue(memberId);
+      emitQueue(room);
+    });
+
+    // ----- moderation -----
+
+    on("member:kick", (raw: unknown) => {
+      const { memberId: targetId } = schemas.memberId.parse(raw);
+      const { room, memberId } = ctx();
+      const target = room.kick(memberId, targetId);
+      removalTimers.delete(timerKey(room.id, target.id));
+      for (const sid of target.sockets) {
+        const s = io.sockets.sockets.get(sid);
+        if (!s) continue;
+        s.emit("room:kicked");
+        s.leave(room.id);
+        s.data.roomId = undefined;
+        s.data.memberId = undefined;
+      }
+      emitSystem(room, `${target.name} was removed`);
+      emitMembers(room);
+      emitQueue(room);
+    });
+
+    on("member:role", (raw: unknown) => {
+      const p = schemas.role.parse(raw);
+      const { room, memberId } = ctx();
+      const target = room.setRole(memberId, p.memberId, p.role);
+      emitMembers(room);
+      emitSystem(room, p.role === "mod" ? `${target.name} is now a moderator` : `${target.name} is no longer a moderator`);
+    });
+
+    on("member:transferHost", (raw: unknown) => {
+      const { memberId: targetId } = schemas.memberId.parse(raw);
+      const { room, memberId } = ctx();
+      const target = room.transferHost(memberId, targetId);
+      emitMembers(room);
+      emitSystem(room, `${target.name} is now the host`);
+    });
+
+    on("member:grant", (raw: unknown) => {
+      const p = schemas.grant.parse(raw);
+      const { room, memberId } = ctx();
+      const target = room.grant(memberId, p.memberId, { chatMod: p.chatMod, speaker: p.speaker });
+      emitMembers(room);
+      if (p.chatMod !== undefined)
+        emitSystem(room, p.chatMod ? `${target.name} is now a chat moderator` : `${target.name} is no longer a chat moderator`);
+      if (p.speaker !== undefined)
+        emitSystem(room, p.speaker ? `${target.name} can now speak` : `${target.name} can no longer speak`);
+    });
+
+    on("member:chatMute", (raw: unknown) => {
+      const p = schemas.chatMute.parse(raw);
+      const { room, memberId } = ctx();
+      const target = room.setChatMuted(memberId, p.memberId, p.muted);
+      emitMembers(room);
+      emitSystem(room, p.muted ? `${target.name} was muted in chat` : `${target.name} can chat again`);
+    });
+
+    // ----- voice (WebRTC mesh; the server only relays signaling) -----
+
+    on("voice:join", () => {
+      const { room, memberId } = ctx();
+      const peers = room.joinVoice(memberId, socket.id);
+      emitMembers(room);
+      return { peers };
+    });
+
+    on("voice:leave", () => {
+      const { room, memberId } = ctx();
+      const m = room.get(memberId);
+      if (m?.voiceSocket !== socket.id) return;
+      room.leaveVoice(memberId);
+      emitMembers(room);
+    });
+
+    on("voice:signal", (raw: unknown) => {
+      if (!limits.signal.take(key)) return;
+      const p = schemas.signal.parse(raw);
+      const { room, memberId } = ctx();
+      const from = room.get(memberId);
+      const to = room.get(p.to);
+      if (!from?.inVoice || from.voiceSocket !== socket.id || !to?.inVoice || !to.voiceSocket) return;
+      io.to(to.voiceSocket).emit("voice:signal", { from: memberId, data: p.data });
+    });
+
+    on("voice:mute", (muted: unknown) => {
+      const { room, memberId } = ctx();
+      room.setMicMuted(memberId, muted === true);
+      emitMembers(room);
+    });
+
+    on("voice:hand", (raised: unknown) => {
+      const { room, memberId } = ctx();
+      room.setHand(memberId, raised === true);
+      emitMembers(room);
+    });
+
+    socket.on("disconnect", () => leaveCurrent(socket, false));
+  });
+
+  // Housekeeping: expire typing flags, empty rooms and idle rate-limit buckets.
+  const typingTimer = setInterval(() => {
+    for (const room of rooms.all()) if (room.sweepTyping()) io.to(room.id).emit("chat:typing", room.typingIds());
+  }, 2000);
+  const sweepTimer = setInterval(() => {
+    rooms.sweep();
+    for (const l of Object.values(limits)) l.sweep();
+  }, 30_000);
+
+  return () => {
+    clearInterval(typingTimer);
+    clearInterval(sweepTimer);
+    for (const t of removalTimers.values()) clearTimeout(t);
+  };
+}

@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { expectedPosition, parseYouTubeId } from "@watchalong/shared";
+import { Room, RoomError } from "./room.js";
+
+const video = (id: string) => ({ videoId: id, title: id, author: "", thumbnail: "" });
+const mk = () => new Room({ id: "abc123", name: "Test", visibility: "public", passwordHash: null });
+
+test("first member becomes host, later ones are viewers", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  assert.equal(a.role, "host");
+  assert.equal(b.role, "viewer");
+});
+
+test("names are unique case-insensitively, but a returning client keeps theirs", () => {
+  const r = mk();
+  r.join("client-a-xxxxxxxxxx", "Alice", "s1");
+  assert.throws(() => r.join("client-b-xxxxxxxxxx", "alice", "s2"), RoomError);
+  const again = r.join("client-a-xxxxxxxxxx", "Alice", "s3");
+  assert.equal(again.isNew, false);
+});
+
+test("host leaving promotes a mod before older viewers", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  r.join("client-b-xxxxxxxxxx", "Bob", "s2");
+  const c = r.join("client-c-xxxxxxxxxx", "Cara", "s3").member;
+  r.setRole(a.id, c.id, "mod");
+  const { promoted } = r.remove(a.id);
+  assert.equal(promoted?.name, "Cara");
+  assert.equal(promoted?.role, "host");
+});
+
+test("locked controls block viewers but not staff", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  r.updateSettings(a.id, { controls: "staff" });
+  assert.throws(() => r.load(b.id, video("aaaaaaaaaaa")), RoomError);
+  r.load(a.id, video("aaaaaaaaaaa"));
+  assert.equal(r.playbackView().video?.videoId, "aaaaaaaaaaa");
+});
+
+test("queue sorts by votes and advances once per ended loadId", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  r.load(a.id, video("current0000"));
+  const q1 = r.enqueue(a.id, video("first000000"));
+  const q2 = r.enqueue(a.id, video("second00000"));
+  r.vote(b.id, q2.qid);
+  assert.deepEqual(r.queueView().map((q) => q.qid), [q2.qid, q1.qid]);
+
+  const loadId = r.playbackView().loadId;
+  assert.equal(r.ended(a.id, loadId), true);
+  assert.equal(r.ended(b.id, loadId), false, "duplicate end report is ignored");
+  assert.equal(r.playbackView().video?.videoId, "second00000");
+  assert.equal(r.queueView().length, 1);
+});
+
+test("kicked clients are banned from rejoining", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  r.kick(a.id, b.id);
+  assert.throws(() => r.join("client-b-xxxxxxxxxx", "Bob", "s3"), /removed/);
+});
+
+test("viewers cannot kick, mods cannot kick the host", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  assert.throws(() => r.kick(b.id, a.id), RoomError);
+  r.setRole(a.id, b.id, "mod");
+  assert.throws(() => r.kick(b.id, a.id), RoomError);
+});
+
+test("expectedPosition advances only while playing", () => {
+  const base = { video: video("x0000000000"), position: 10, updatedAt: 1000, loadId: 1 };
+  assert.equal(expectedPosition({ ...base, playing: true }, 3000), 12);
+  assert.equal(expectedPosition({ ...base, playing: false }, 3000), 10);
+});
+
+test("parseYouTubeId handles common URL shapes", () => {
+  assert.equal(parseYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeId("youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeId("https://youtube.com/live/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeId("https://m.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeId("dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(parseYouTubeId("https://evil.com/watch?v=dQw4w9WgXcQ"), null);
+});
+
+test("replies quote the original and survive its deletion without leaking text", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  const orig = r.chat(a.id, "chat", "what a scene");
+  const reply = r.chat(b.id, "chat", "right?!", orig.id);
+  assert.deepEqual(reply.replyTo, { id: orig.id, memberId: a.id, name: "Alice", text: "what a scene" });
+  assert.throws(() => r.deleteMessage(b.id, orig.id), RoomError, "viewers can't delete others' messages");
+  assert.equal(r.deleteMessage(a.id, orig.id), true, "authors can delete their own");
+  const snap = r.snapshot().messages;
+  assert.equal(snap.find((m) => m.id === orig.id)?.text, "");
+  assert.equal(snap.find((m) => m.id === reply.id)?.replyTo?.text, "");
+});
+
+test("chat moderators can delete and mute viewers, but not staff", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  const c = r.join("client-c-xxxxxxxxxx", "Cara", "s3").member;
+  assert.throws(() => r.grant(b.id, c.id, { chatMod: true }), RoomError, "viewers can't grant");
+  r.grant(a.id, b.id, { chatMod: true });
+  const msg = r.chat(c.id, "chat", "spam");
+  assert.equal(r.deleteMessage(b.id, msg.id), true);
+  r.setChatMuted(b.id, c.id, true);
+  assert.throws(() => r.chat(c.id, "chat", "more spam"), /muted/);
+  assert.throws(() => r.setChatMuted(b.id, a.id, true), RoomError, "can't mute the host");
+});
+
+test("voice: only permitted members can unmute; granting Speaker lowers the hand", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const b = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  assert.deepEqual(r.joinVoice(a.id, "s1"), []);
+  assert.deepEqual(r.joinVoice(b.id, "s2"), [a.id]);
+  assert.equal(r.get(a.id)?.micMuted, false, "host can talk");
+  assert.equal(r.get(b.id)?.micMuted, true, "viewer joins muted");
+  assert.throws(() => r.setMicMuted(b.id, false), /Raise your hand/);
+  r.setHand(b.id, true);
+  assert.equal(r.get(b.id)?.handRaised, true);
+  r.grant(a.id, b.id, { speaker: true });
+  assert.equal(r.get(b.id)?.handRaised, false);
+  r.setMicMuted(b.id, false);
+  assert.equal(r.get(b.id)?.micMuted, false);
+  r.grant(a.id, b.id, { speaker: false });
+  assert.equal(r.get(b.id)?.micMuted, true, "revoking Speaker force-mutes");
+  r.updateSettings(a.id, { voice: "everyone" });
+  r.setMicMuted(b.id, false);
+  assert.equal(r.get(b.id)?.micMuted, false, "open voice lets anyone talk");
+  r.detach(b.id, "s2");
+  assert.equal(r.get(b.id)?.inVoice, false, "closing the voice tab leaves voice");
+});
+
+test("live flag is set once per loaded video and resets on the next one", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  r.load(a.id, video("live0000000"));
+  const loadId = r.playbackView().loadId;
+  assert.equal(r.markLive(a.id, loadId - 1), false, "stale loadId ignored");
+  assert.equal(r.markLive(a.id, loadId), true);
+  assert.equal(r.markLive(a.id, loadId), false, "only reported once");
+  assert.equal(r.playbackView().live, true);
+  r.load(a.id, video("vod00000000"));
+  assert.equal(r.playbackView().live, undefined, "new video starts unknown");
+});
