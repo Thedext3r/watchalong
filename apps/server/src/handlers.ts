@@ -1,10 +1,11 @@
-import { LIMITS, REACTIONS, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
+import { LIMITS, REACTIONS, ROOM_GONE, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
-import { errorLogs } from "./error-log.js";
+import { ipTag, logError, logInfo, logWarn } from "./log.js";
 import type { RoomManager } from "./manager.js";
+import { rebuildVideo, restoreSchema } from "./restore.js";
 import { RoomError, type Room } from "./room.js";
-import { RateLimiter, cleanText, hashPassword, verifyPassword } from "./util.js";
+import { RateLimiter, cleanText, hashPassword, keyHash, verifyPassword } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
 
 interface SocketData {
@@ -18,6 +19,10 @@ type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never
 
 /** How long a disconnected member keeps their seat (and role) before being removed. */
 const RECONNECT_GRACE_MS = 20_000;
+const SLOW_DOWN = "Slow down a little.";
+
+/** Frequent or private events whose successes aren't logged (failures always are). */
+const QUIET_EVENTS = new Set(["chat:send", "chat:typing", "chat:tapback", "reaction:send", "voice:signal"]);
 
 const limits = {
   chat: new RateLimiter(8, 1),
@@ -25,6 +30,9 @@ const limits = {
   player: new RateLimiter(20, 2),
   queue: new RateLimiter(10, 0.5),
   join: new RateLimiter(6, 0.2),
+  restore: new RateLimiter(3, 0.02),
+  /** Restoring creates a room, so it also counts per network like room creation does. */
+  restoreIp: new RateLimiter(5, 5 / 60),
   signal: new RateLimiter(200, 50),
 };
 
@@ -33,6 +41,8 @@ const schemas = {
     roomId: z.string().regex(/^[a-z0-9]{4,16}$/),
     name: z.string().max(100),
     password: z.string().max(LIMITS.passwordMax).optional(),
+    restore: restoreSchema.optional(),
+    wasHost: z.boolean().optional(),
   }),
   chat: z.object({
     text: z.string().max(2000),
@@ -95,6 +105,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     removalTimers.delete(timerKey(room.id, memberId));
     const { removed, promoted } = room.remove(memberId);
     if (!removed) return;
+    logInfo("member.removed", { room: room.id, member: memberId, reason, promoted: promoted?.id, online: room.onlineCount });
     if (reason === "left") emitSystem(room, `${removed.name} left`);
     if (promoted) emitSystem(room, `${promoted.name} is now the host`);
     emitMembers(room);
@@ -119,6 +130,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     }
     if (immediate) return removeMember(room, memberId, "left");
     emitMembers(room); // show as offline during the grace period
+    logInfo("member.offline", { room: roomId, member: memberId, graceMs: RECONNECT_GRACE_MS });
     const key = timerKey(roomId, memberId);
     clearTimeout(removalTimers.get(key));
     removalTimers.set(
@@ -132,6 +144,11 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
   io.on("connection", (socket) => {
     const key = socket.data.clientKey;
+    const connectedAt = Date.now();
+    const fwd = socket.handshake.headers["x-forwarded-for"];
+    const ip = ipTag((Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address);
+    logInfo("socket.connect", { sid: socket.id, ip, transport: socket.conn.transport.name, sockets: io.engine.clientsCount });
+    socket.conn.once("upgrade", () => logInfo("socket.upgrade", { sid: socket.id, transport: socket.conn.transport.name }));
 
     /** Resolve the caller's room + member id, or throw. */
     const ctx = () => {
@@ -149,9 +166,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       socket.on(event, async (...args: unknown[]) => {
         const last = args[args.length - 1];
         const ack = typeof last === "function" ? (last as (r: unknown) => void) : null;
+        const t0 = Date.now();
+        const where = () => ({ event, sid: socket.id, room: socket.data.roomId, member: socket.data.memberId, ms: Date.now() - t0 });
         try {
           const result = await fn(...(args as A));
           ack?.({ ok: true, ...(result && typeof result === "object" ? result : {}) });
+          if (!QUIET_EVENTS.has(event)) logInfo("socket.event", where());
         } catch (e) {
           const msg =
             e instanceof RoomError || e instanceof VideoError
@@ -159,9 +179,14 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
               : e instanceof z.ZodError
                 ? "Invalid request."
                 : "Something went wrong.";
-          if (!(e instanceof RoomError || e instanceof VideoError || e instanceof z.ZodError)) {
-            errorLogs.record("socket", e, `event=${String(event)}`);
-            console.error(event, e);
+          if (e instanceof z.ZodError) {
+            logWarn("socket.bad_input", { ...where(), issues: e.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`) });
+          } else if (e instanceof RoomError && msg === SLOW_DOWN) {
+            logWarn("socket.rate_limited", where());
+          } else if (e instanceof RoomError || e instanceof VideoError) {
+            logInfo("socket.rejected", { ...where(), reason: msg });
+          } else {
+            logError("socket.crash", where(), e);
           }
           if (ack) ack({ ok: false, error: msg });
           else socket.emit("server:notice", { level: "error", text: msg });
@@ -170,7 +195,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     }
 
     const rate = (limiter: RateLimiter) => {
-      if (!limiter.take(key)) throw new RoomError("Slow down a little.");
+      if (!limiter.take(key)) throw new RoomError(SLOW_DOWN);
     };
 
     socket.on("time:sync", (ack) => typeof ack === "function" && ack(Date.now()));
@@ -178,8 +203,31 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     on("room:join", async (raw: unknown) => {
       rate(limits.join);
       const p = schemas.join.parse(raw);
-      const room = rooms.get(p.roomId);
-      if (!room) throw new RoomError("This room doesn't exist or has closed.");
+      let room = rooms.get(p.roomId);
+      let restored: z.infer<typeof restoreSchema> | null = null;
+      if (!room && p.restore) {
+        // The room was lost (usually a server restart or redeploy): bring it back from
+        // what this member remembers, so a deploy doesn't end everyone's party.
+        const r = p.restore;
+        if (r.hasPassword && !p.password) throw new RoomError(ROOM_GONE);
+        rate(limits.restore);
+        if (!limits.restoreIp.take(ip)) throw new RoomError(SLOW_DOWN);
+        const res = await rooms.restore(p.roomId, {
+          name: cleanText(r.name, LIMITS.roomNameMax),
+          visibility: r.visibility,
+          password: r.hasPassword ? p.password : undefined,
+          ownerKey: r.wasHost && (!r.owner || r.owner === keyHash(key)) ? key : null,
+          ownerHash: r.owner,
+          controls: r.controls,
+          voice: r.voice,
+          scheduledAt: r.scheduledAt,
+          scheduledVideo: r.scheduledVideo && rebuildVideo(r.scheduledVideo),
+          startedAt: r.startedAt,
+        });
+        room = res.room;
+        if (res.restored) restored = r;
+      }
+      if (!room) throw new RoomError(ROOM_GONE);
 
       const name = cleanText(p.name, LIMITS.nameMax);
       const returning = room.memberByClient(key);
@@ -198,7 +246,33 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       socket.data.memberId = member.id;
       await socket.join(room.id);
 
-      if (isNew) emitSystem(room, `${member.name} joined`);
+      if (restored) {
+        room.restoreState(
+          {
+            video: restored.video && rebuildVideo(restored.video),
+            playing: restored.playing,
+            position: restored.position,
+            live: restored.live,
+            queue: restored.queue.map(rebuildVideo).filter((v) => v !== null),
+          },
+          member,
+          restored.role,
+        );
+        emitSystem(room, "Reconnected after a server restart. The party picks up where it left off.");
+        logWarn("room.restored", {
+          room: room.id,
+          by: member.id,
+          wasHost: restored.wasHost,
+          role: member.role,
+          video: restored.video ? `${restored.video.provider ?? "youtube"}:${restored.video.videoId}` : null,
+          queue: restored.queue.length,
+        });
+      } else if (isNew) emitSystem(room, `${member.name} joined`);
+      if (!restored && (p.wasHost || p.restore?.wasHost) && room.returnHostAfterRestore(member)) {
+        logInfo("room.host_returned", { room: room.id, member: member.id });
+        emitSystem(room, `${member.name} is the host again`);
+      }
+      logInfo("room.join", { room: room.id, member: member.id, sid: socket.id, isNew, role: member.role, online: room.onlineCount });
       emitMembers(room);
       return { selfId: member.id, snapshot: room.snapshot() };
     });
@@ -281,6 +355,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       room.load(memberId, video);
       emitPlayback(room);
       emitSystem(room, `${m.name} started “${video.title}”`);
+      logInfo("player.load", { room: room.id, member: memberId, video: `${video.provider ?? "youtube"}:${video.videoId}` });
     });
 
     for (const action of ["play", "pause", "seek"] as const) {
@@ -458,7 +533,20 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       emitMembers(room);
     });
 
-    socket.on("disconnect", () => leaveCurrent(socket, false));
+    socket.on("disconnect", (reason) => {
+      // "transport close" = tab closed or network dropped, "ping timeout" = connection went
+      // silent (phone sleep, bad network), "server shutting down" = restart/redeploy.
+      const unexpected = reason === "ping timeout" || reason === "transport error";
+      (unexpected ? logWarn : logInfo)("socket.disconnect", {
+        sid: socket.id,
+        reason,
+        room: socket.data.roomId,
+        member: socket.data.memberId,
+        secs: Math.round((Date.now() - connectedAt) / 1000),
+        sockets: io.engine.clientsCount,
+      });
+      leaveCurrent(socket, false);
+    });
   });
 
   // Housekeeping: expire typing flags, empty rooms and idle rate-limit buckets.
@@ -472,18 +560,15 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       if (!room.isDue()) continue;
       try {
         room.start(null);
-        announceStart(room).catch((e) => {
-          errorLogs.record("schedule", e, `room=${room.id}`);
-          console.error("announce failed", e);
-        });
+        logInfo("room.scheduled_start", { room: room.id });
+        announceStart(room).catch((e) => logError("schedule.announce_failed", { room: room.id }, e));
       } catch (e) {
-        errorLogs.record("schedule", e, `room=${room.id}`);
-        console.error("scheduled start failed", e);
+        logError("schedule.start_failed", { room: room.id }, e);
       }
     }
   }, 1000);
   const sweepTimer = setInterval(() => {
-    rooms.sweep();
+    for (const id of rooms.sweep()) logInfo("room.closed", { room: id, reason: "empty for 10 minutes", rooms: rooms.size });
     for (const l of Object.values(limits)) l.sweep();
   }, 30_000);
 

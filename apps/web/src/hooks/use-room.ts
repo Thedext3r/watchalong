@@ -1,21 +1,33 @@
 "use client";
 
-import type {
-  ChatMessage,
-  ClientToServerEvents,
-  Member,
-  PlaybackState,
-  QueueItem,
-  RoomSettings,
-  RoomSnapshot,
-  ServerToClientEvents,
-  SettingsPayload,
+import {
+  expectedPosition,
+  type ChatMessage,
+  type ClientToServerEvents,
+  type Member,
+  type PlaybackState,
+  type QueueItem,
+  ROOM_GONE,
+  type RoomRestore,
+  type RoomSettings,
+  type RoomSnapshot,
+  type ServerToClientEvents,
+  type SettingsPayload,
 } from "@watchalong/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
 import { SERVER_URL } from "@/lib/config";
-import { getClientKey, getRoomPassword, saveName, saveRoomPassword } from "@/lib/identity";
+import {
+  forgetRoomMemory,
+  getClientKey,
+  getRoomPassword,
+  loadRoomMemory,
+  saveName,
+  saveRoomMemory,
+  saveRoomPassword,
+} from "@/lib/identity";
+import { netInfo, report } from "@/lib/report";
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -64,8 +76,51 @@ export function useRoom(roomId: string) {
   const [state, setState] = useState<RoomState | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const membersRef = useRef<Member[]>([]);
+  // Connection diagnostics for the server log.
+  const connectedAtRef = useRef(0);
+  const downSinceRef = useRef<number | null>(null);
+  const pendingDisconnectRef = useRef<string | null>(null);
+  const connectErrorsRef = useRef(0);
 
   const serverNow = useCallback(() => Date.now() + offsetRef.current, []);
+
+  // The latest room state, kept so a room lost in a server restart can be brought back.
+  const stateRef = useRef<RoomState | null>(null);
+  const savedAtRef = useRef(0);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  /** What this browser remembers of the room, in the shape the server restores from. */
+  const buildRestore = useCallback((): RoomRestore | null => {
+    const s = stateRef.current;
+    if (!s) return null;
+    const vid = (v: { provider?: "youtube" | "twitch" | "kick"; videoId: string; title: string; author: string }) => ({
+      provider: v.provider,
+      videoId: v.videoId,
+      title: v.title,
+      author: v.author,
+    });
+    const p = s.playback;
+    return {
+      name: s.settings.name,
+      visibility: s.settings.visibility,
+      hasPassword: s.settings.hasPassword,
+      controls: s.settings.controls,
+      voice: s.settings.voice,
+      wasHost: s.members.find((m) => m.id === s.selfId)?.role === "host",
+      owner: s.settings.owner ?? null,
+      role: s.members.find((m) => m.id === s.selfId)?.role ?? "viewer",
+      scheduledAt: s.settings.schedule?.at ?? null,
+      startedAt: s.settings.schedule?.startedAt ?? null,
+      scheduledVideo: s.settings.schedule?.video ? vid(s.settings.schedule.video) : null,
+      video: p.video ? vid(p.video) : null,
+      live: !!p.live,
+      playing: p.playing,
+      position: expectedPosition(p, Date.now() + offsetRef.current),
+      queue: s.queue.map(vid),
+    };
+  }, []);
 
   const applySnapshot = useCallback((selfId: string, s: RoomSnapshot) => {
     membersRef.current = s.members;
@@ -101,8 +156,8 @@ export function useRoom(roomId: string) {
   }, []);
 
   const doJoin = useCallback(
-    async (socket: TypedSocket, creds: { name: string; password?: string }): Promise<Result> => {
-      const res = await socket.timeout(10_000).emitWithAck("room:join", { roomId, ...creds }).catch(() => ({
+    async (socket: TypedSocket, creds: { name: string; password?: string }, restore?: RoomRestore, wasHost?: boolean): Promise<Result> => {
+      const res = await socket.timeout(10_000).emitWithAck("room:join", { roomId, ...creds, restore, wasHost }).catch(() => ({
         ok: false as const,
         error: "The server didn't respond. Try again.",
       }));
@@ -112,6 +167,83 @@ export function useRoom(roomId: string) {
     },
     [roomId, applySnapshot],
   );
+
+  /**
+   * Rejoin after a reconnect. Temporary failures (slow server, rate limit) are retried
+   * instead of giving up. If the room is gone because the server restarted, the host
+   * brings it back right away; everyone else gives the host a few seconds to do it
+   * (so the host keeps their role), then restores it themselves.
+   */
+  const rejoin = useCallback(
+    async (socket: TypedSocket) => {
+      setStatus("reconnecting");
+      const startedAt = Date.now();
+      const down = downSinceRef.current ? `${Math.round((startedAt - downSinceRef.current) / 1000)}s offline` : "";
+      let restoreAt = Infinity; // attempt from which we ask the server to restore the room
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const creds = credsRef.current;
+        if (!creds || !socket.connected) return; // left, or a newer connect will retry
+        const restore = attempt >= restoreAt ? (buildRestore() ?? undefined) : undefined;
+        const res = await doJoin(socket, creds, restore, buildRestore()?.wasHost || undefined);
+        if (res.ok) {
+          setStatus("joined");
+          report(restore ? "rejoin_restored" : "info.rejoined", restore ? "Room restored after the server lost it" : "Back in the room", {
+            detail: `attempts=${attempt + 1} ${down} ${netInfo()}`,
+          });
+          downSinceRef.current = null;
+          return;
+        }
+        if (res.error.includes("removed")) {
+          setJoinError(res.error);
+          setStatus("kicked");
+          return;
+        }
+        const permanent =
+          res.error === "Wrong password." || res.error === "PASSWORD_REQUIRED" || res.error.includes("full") || res.error.includes("name is taken");
+        if (permanent || (res.error === ROOM_GONE && !buildRestore())) {
+          report("rejoin_failed", res.error, { detail: `attempt=${attempt + 1} ${down} ${netInfo()}` });
+          setJoinError(res.error);
+          setStatus("error");
+          return;
+        }
+        report("info.rejoin_retry", res.error, { detail: `attempt=${attempt + 1}` });
+        if (res.error === ROOM_GONE && restoreAt === Infinity) {
+          // Restore on the next try for the host, after a short wait for everyone else.
+          restoreAt = attempt + (buildRestore()?.wasHost ? 1 : 2);
+        }
+        await new Promise((r) => setTimeout(r, res.error === ROOM_GONE ? 2500 : Math.min(1000 * 2 ** attempt, 8000)));
+      }
+      report("rejoin_gave_up", "Couldn't get back into the room after 8 tries", { detail: `${down} ${netInfo()}` });
+      setJoinError("Couldn't get back into the room. Try joining again.");
+      setStatus("error");
+    },
+    [doJoin, buildRestore],
+  );
+
+  // Remember the room on this device (every few seconds while in it), so even a page
+  // refresh after a server restart can bring it back.
+  useEffect(() => {
+    if (status !== "joined" || !state) return;
+    const save = () => {
+      const r = buildRestore();
+      if (r) saveRoomMemory(roomId, r);
+      savedAtRef.current = Date.now();
+    };
+    if (Date.now() - savedAtRef.current > 5000) save();
+    const t = setTimeout(save, 5000);
+    return () => clearTimeout(t);
+  }, [status, state, roomId, buildRestore]);
+
+  // Keep the free Render server awake while anyone is in a room. Render puts it to sleep
+  // after 15 minutes without web requests, and it's not certain that live-connection
+  // traffic counts, so send a tiny real request every 4 minutes. Costs nothing when
+  // nobody is watching, because it only runs inside a room.
+  useEffect(() => {
+    if (status !== "joined") return;
+    const ping = () => fetch(`${SERVER_URL}/health`, { cache: "no-store" }).catch(() => {});
+    const t = setInterval(ping, 4 * 60_000);
+    return () => clearInterval(t);
+  }, [status]);
 
   // Connection lifecycle.
   useEffect(() => {
@@ -124,23 +256,31 @@ export function useRoom(roomId: string) {
 
     socket.on("connect", async () => {
       setConnected(true);
+      connectedAtRef.current = Date.now();
+      connectErrorsRef.current = 0;
+      if (pendingDisconnectRef.current) {
+        report("disconnected", pendingDisconnectRef.current.split(" after")[0], { detail: pendingDisconnectRef.current });
+        pendingDisconnectRef.current = null;
+      }
       await syncClock(socket);
       // Transparent rejoin after a network blip or server restart.
+      if (credsRef.current) await rejoin(socket);
+    });
+    socket.on("disconnect", (reason) => {
+      setConnected(false);
       if (credsRef.current) {
         setStatus("reconnecting");
-        const res = await doJoin(socket, credsRef.current);
-        if (res.ok) setStatus("joined");
-        else {
-          setJoinError(res.error);
-          setStatus(res.error.includes("removed") ? "kicked" : "error");
-        }
+        downSinceRef.current = Date.now();
+        // Sent once we're back online (a beacon can't get out while the network is down).
+        pendingDisconnectRef.current = `${reason} after ${Math.round((Date.now() - connectedAtRef.current) / 1000)}s connected; ${netInfo()}`;
       }
     });
-    socket.on("disconnect", () => {
+    socket.on("connect_error", (err) => {
       setConnected(false);
-      if (credsRef.current) setStatus("reconnecting");
+      connectErrorsRef.current++;
+      // The free server takes ~30s to wake, so only report when it keeps failing.
+      if (connectErrorsRef.current === 6) report("connect_failing", err.message, { detail: netInfo() });
     });
-    socket.on("connect_error", () => setConnected(false));
 
     socket.on("room:settings", (settings) => setState((s) => (s ? { ...s, settings } : s)));
     socket.on("room:members", (members) => {
@@ -181,10 +321,12 @@ export function useRoom(roomId: string) {
     });
     socket.on("room:kicked", () => {
       credsRef.current = null;
+      forgetRoomMemory(roomId);
       setStatus("kicked");
     });
     socket.on("room:closed", (reason) => {
       credsRef.current = null;
+      forgetRoomMemory(roomId);
       setJoinError(reason);
       setStatus("error");
     });
@@ -199,7 +341,7 @@ export function useRoom(roomId: string) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [doJoin, syncClock]);
+  }, [rejoin, syncClock, roomId]);
 
   const join = useCallback(
     async (name: string, password?: string) => {
@@ -217,12 +359,24 @@ export function useRoom(roomId: string) {
           });
         });
         if (!socket.connected) {
+          report("join_unreachable", "Couldn't reach the server within 15s", { detail: netInfo() });
           setStatus("idle");
           setJoinError("Can't reach the server. It may be waking up, so try again in a few seconds.");
           return;
         }
       }
-      const res = await doJoin(socket, { name, password: pw });
+      let res = await doJoin(socket, { name, password: pw });
+      const memory = !res.ok && res.error === ROOM_GONE ? loadRoomMemory(roomId) : null;
+      if (memory) {
+        // The server lost the room (restart) and this page was refreshed: bring it back.
+        // Non-hosts give the host a moment to do it first, so the host keeps their role.
+        if (!memory.wasHost) {
+          await new Promise((r) => setTimeout(r, 3000));
+          res = await doJoin(socket, { name, password: pw });
+        }
+        if (!res.ok && res.error === ROOM_GONE) res = await doJoin(socket, { name, password: pw }, memory, memory.wasHost || undefined);
+        report(res.ok ? "rejoin_restored_after_refresh" : "restore_after_refresh_failed", res.ok ? "Room restored from this device" : res.error);
+      }
       if (res.ok) {
         credsRef.current = { name, password: pw };
         saveName(name);
@@ -234,6 +388,7 @@ export function useRoom(roomId: string) {
         setStatus("idle");
       } else {
         if (res.error === "Wrong password.") saveRoomPassword(roomId, undefined);
+        report("info.join_failed", res.error);
         setJoinError(res.error);
         setStatus(res.error.includes("removed") ? "kicked" : "idle");
       }
@@ -243,8 +398,9 @@ export function useRoom(roomId: string) {
 
   const leave = useCallback(() => {
     credsRef.current = null;
+    forgetRoomMemory(roomId);
     socketRef.current?.emit("room:leave");
-  }, []);
+  }, [roomId]);
 
   const actions = useMemo(() => {
     const s = () => socketRef.current;

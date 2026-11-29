@@ -55,6 +55,7 @@ export interface AdminTrafficLocation {
 export interface AdminErrorLog {
   id: string;
   ts: number;
+  level?: "warn" | "error";
   source: string;
   message: string;
   detail?: string;
@@ -78,6 +79,16 @@ export interface AdminStats {
     locations: AdminTrafficLocation[];
   };
   errors: AdminErrorLog[];
+  /** Every server event, newest first (older servers don't send it). */
+  events?: AdminEvent[];
+  memory?: { rssMb: number; heapMb: number };
+}
+
+export interface AdminEvent {
+  ts: number;
+  level: "info" | "warn" | "error";
+  event: string;
+  [field: string]: unknown;
 }
 
 export const api = {

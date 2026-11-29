@@ -8,6 +8,7 @@ import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
 import { errorLogs } from "./error-log.js";
+import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
 import { TrafficTracker } from "./traffic.js";
 import { RateLimiter, cleanText } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
@@ -28,6 +29,27 @@ const rooms = new RoomManager({
   store,
 });
 const createLimiter = new RateLimiter(5, 5 / 60);
+const clientLogLimiter = new RateLimiter(20, 0.2);
+/** Slows down password guessing on the admin panel: 10 tries, then one a minute. */
+const adminLimiter = new RateLimiter(10, 1 / 60);
+
+// Crashes and stray promise errors: log them with as much context as possible.
+process.on("uncaughtException", (e) => {
+  logError("process.uncaught_exception", { uptime: Math.round(process.uptime()) }, e);
+  // State may be corrupt after an uncaught exception; exit so Render restarts cleanly.
+  setTimeout(() => process.exit(1), 500).unref();
+});
+process.on("unhandledRejection", (e) => logError("process.unhandled_rejection", {}, e));
+process.on("warning", (w) => logWarn("process.warning", { name: w.name }, w));
+
+const clientLogSchema = z.object({
+  kind: z.string().max(60),
+  message: z.string().max(1000),
+  detail: z.string().max(4000).optional(),
+  room: z.string().max(32).optional(),
+  page: z.string().max(200).optional(),
+  ua: z.string().max(300).optional(),
+});
 
 const createSchema = z.object({
   name: z.string().max(200),
@@ -84,6 +106,22 @@ function checkAdminPassword(req: IncomingMessage): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * Check the admin password, counting only wrong guesses. After 10 wrong guesses the
+ * network is refused (even with the right password) until a guess is allowed again.
+ */
+function adminAllowed(req: IncomingMessage): boolean {
+  const ip = clientIp(req);
+  if (!adminLimiter.canTake(ip)) {
+    logWarn("admin.locked_out", { ip: ipTag(ip) });
+    return false;
+  }
+  if (checkAdminPassword(req)) return true;
+  adminLimiter.take(ip);
+  logWarn("admin.bad_password", { ip: ipTag(ip) });
+  return false;
+}
+
 const http = createServer(async (req, res) => {
   const url = new URL(req.url || "/", "http://localhost");
   // Socket.IO handles its own path.
@@ -102,12 +140,25 @@ const http = createServer(async (req, res) => {
         uptime: Math.round(process.uptime()),
       });
     }
+    // Problems seen in browsers (disconnects, failed rejoins, crashes, player errors).
+    if (req.method === "POST" && url.pathname === "/api/client-log") {
+      const ip = clientIp(req);
+      if (!clientLogLimiter.take(ip)) return send(req, res, 429, { error: "Too many reports." });
+      const body = clientLogSchema.safeParse(await readJson(req, 8192));
+      if (!body.success) return send(req, res, 400, { error: "Invalid report." });
+      const { kind, message, ...rest } = body.data;
+      const level = kind.startsWith("info.") ? "info" : kind.startsWith("error.") ? "error" : "warn";
+      (level === "info" ? logInfo : level === "error" ? logError : logWarn)(`client.${kind}`, { ip: ipTag(ip), message, ...rest });
+      return send(req, res, 204, null);
+    }
     if (req.method === "GET" && url.pathname === "/api/rooms") {
       traffic.recordHttpHit(clientIp(req));
       return send(req, res, 200, { rooms: rooms.listPublic(), upcoming: rooms.listUpcoming() });
     }
     if (req.method === "GET" && url.pathname === "/api/admin/stats") {
-      if (!checkAdminPassword(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      if (!adminAllowed(req)) {
+        return send(req, res, 401, { error: "Invalid admin password." });
+      }
       const allRooms = [...rooms.all()]
         .map((r) => ({
           ...r.summary(),
@@ -133,10 +184,12 @@ const http = createServer(async (req, res) => {
         rooms: allRooms,
         traffic: trafficSummary,
         errors: errorLogs.list(),
+        events: recentEvents().slice(0, 300),
+        memory: { rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576) },
       });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/errors/clear") {
-      if (!checkAdminPassword(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
       errorLogs.clear();
       return send(req, res, 200, { ok: true });
     }
@@ -147,7 +200,10 @@ const http = createServer(async (req, res) => {
       return room ? send(req, res, 200, { room: room.summary() }) : send(req, res, 404, { error: "Room not found." });
     }
     if (req.method === "POST" && url.pathname === "/api/rooms") {
-      if (!createLimiter.take(clientIp(req))) return send(req, res, 429, { error: "Too many rooms created. Wait a minute." });
+      if (!createLimiter.take(clientIp(req))) {
+        logWarn("room.create_rate_limited", { ip: ipTag(clientIp(req)) });
+        return send(req, res, 429, { error: "Too many rooms created. Wait a minute." });
+      }
       const body = createSchema.safeParse(await readJson(req));
       if (!body.success) return send(req, res, 400, { error: "Invalid room details." });
       const { scheduledAt, videoUrl } = body.data;
@@ -176,13 +232,23 @@ const http = createServer(async (req, res) => {
         scheduledAt,
         scheduledVideo,
       });
+      logInfo("room.created", {
+        room: room.id,
+        visibility: room.visibility,
+        password: !!room.passwordHash,
+        scheduled: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        ip: ipTag(clientIp(req)),
+        rooms: rooms.size,
+      });
       return send(req, res, 201, { id: room.id });
     }
     send(req, res, 404, { error: "Not found." });
   } catch (e) {
-    if (e instanceof RoomError) return send(req, res, 400, { error: e.message });
-    errorLogs.record("http", e, `${req.method || "GET"} ${url.pathname}`);
-    console.error(e);
+    if (e instanceof RoomError) {
+      logInfo("http.rejected", { method: req.method, path: url.pathname, reason: e.message });
+      return send(req, res, 400, { error: e.message });
+    }
+    logError("http.crash", { method: req.method, path: url.pathname }, e);
     send(req, res, 500, { error: "Server error." });
   }
 });
@@ -203,7 +269,7 @@ io.use((socket, next) => {
 });
 
 io.engine.on("connection_error", (err) => {
-  errorLogs.record("socket-engine", err.message || "Connection error", `code=${err.code}`);
+  logWarn("socket.connection_error", { code: err.code, message: err.message, transport: err.context?.transport ?? undefined });
 });
 
 io.on("connection", (socket) => {
@@ -219,15 +285,36 @@ const stop = registerHandlers(io, rooms);
 
 await rooms.hydrate();
 http.listen(PORT, () => {
-  console.log(
-    `Syncd server listening on :${PORT} (origins: ${ORIGINS.join(", ")}; scheduled parties ${
-      store.durable ? "saved to Upstash" : "kept in memory only"
-    })`,
-  );
+  logInfo("server.start", {
+    port: PORT,
+    origins: ORIGINS,
+    store: store.durable ? "upstash" : "memory only (scheduled parties are lost on restart)",
+    adminPasswordSet: !!process.env.ADMIN_PASSWORD,
+    node: process.version,
+    commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7),
+  });
+  if (!process.env.ADMIN_PASSWORD) logWarn("config.admin_password_default", { note: "Set ADMIN_PASSWORD; the built-in default is public in the repo." });
 });
+
+// Heartbeat: load and memory every 5 minutes, so slowdowns and leaks show up in the logs.
+setInterval(() => {
+  const mem = process.memoryUsage();
+  const rssMb = Math.round(mem.rss / 1048576);
+  (rssMb > 400 ? logWarn : logInfo)("server.heartbeat", {
+    rssMb,
+    heapMb: Math.round(mem.heapUsed / 1048576),
+    rooms: rooms.size,
+    sockets: io.engine.clientsCount,
+    uptime: Math.round(process.uptime()),
+  });
+}, 5 * 60_000).unref();
+
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
+    // Render sends SIGTERM on every deploy and restart. Rooms live in memory, so clients
+    // will restore them from their side when they reconnect.
+    logWarn("server.stop", { signal: sig, rooms: rooms.size, sockets: io.engine.clientsCount, uptime: Math.round(process.uptime()) });
     stop();
     io.close();
     http.close(() => process.exit(0));
