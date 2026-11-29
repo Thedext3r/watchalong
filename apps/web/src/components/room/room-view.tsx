@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Hand, Ellipsis, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Hand, Ellipsis, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,10 +22,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useRoom } from "@/hooks/use-room";
 import { useVoice } from "@/hooks/use-voice";
 import { ApiError, api } from "@/lib/api";
 import { getSavedName } from "@/lib/identity";
+import { randomName } from "@/lib/random-name";
 import { cn } from "@/lib/utils";
 import { startLabel } from "@/lib/calendar";
 import { AddVideoForm } from "./add-video-form";
@@ -411,6 +413,8 @@ function JoinScreen({
 }) {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  /** Spins the dice icon once per roll. */
+  const [rolls, setRolls] = useState(0);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -480,16 +484,38 @@ function JoinScreen({
               if (valid) onJoin(name.trim(), needsPassword ? password : undefined);
             }}
           >
-            <Input
-              ref={nameRef}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={LIMITS.nameMax}
-              placeholder="Your name"
-              aria-label="Your name"
-              autoComplete="nickname"
-              className="h-12 rounded-2xl text-center text-[17px]"
-            />
+            <div className="relative">
+              <Input
+                ref={nameRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={LIMITS.nameMax}
+                placeholder="Your name"
+                aria-label="Your name"
+                autoComplete="nickname"
+                className="h-12 rounded-2xl px-12 text-center text-[17px]"
+              />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Random name"
+                    onClick={() => {
+                      setName(randomName(name));
+                      setRolls((n) => n + 1);
+                      nameRef.current?.focus();
+                    }}
+                    className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-fill hover:text-foreground"
+                  >
+                    <Dices
+                      className="size-5 transition-transform duration-500 ease-apple"
+                      style={{ transform: `rotate(${rolls * 360}deg)` }}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Random name</TooltipContent>
+              </Tooltip>
+            </div>
             {needsPassword && (
               <Input
                 type="password"
