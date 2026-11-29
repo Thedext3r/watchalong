@@ -1,6 +1,6 @@
 "use client";
 
-import { parseYouTubeId } from "@watchalong/shared";
+import { parseMediaUrl } from "@watchalong/shared";
 import { Link2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ export function AddVideoForm({
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"play" | "queue" | null>(null);
-  const valid = parseYouTubeId(url) !== null;
+  const valid = parseMediaUrl(url) !== null;
   const invalid = url.trim().length > 0 && !valid;
 
   const run = async (kind: "play" | "queue") => {
@@ -41,7 +41,7 @@ export function AddVideoForm({
         run("queue");
       }}
       className={cn(
-        "flex items-center gap-1.5 rounded-full border border-transparent bg-fill p-1 pl-4 transition-[background-color,border-color,box-shadow] duration-200 ease-apple focus-within:border-primary/50 focus-within:bg-card focus-within:ring-4 focus-within:ring-ring/20",
+        "flex items-center gap-1.5 rounded-full border border-transparent bg-fill p-1 pl-4 transition-[background-color,border-color,box-shadow] duration-200 ease-apple focus-within:border-link/50 focus-within:bg-card focus-within:ring-4 focus-within:ring-ring/20",
         invalid && "border-destructive/50",
         disabled && "opacity-60",
       )}
@@ -50,9 +50,9 @@ export function AddVideoForm({
       <input
         value={url}
         onChange={(e) => setUrl(e.target.value)}
-        placeholder={disabled ? "Only the host can add videos" : "Paste a YouTube link"}
+        placeholder={disabled ? "Only the host can add videos" : "Paste a YouTube link or a Twitch or Kick channel"}
         disabled={disabled}
-        aria-label="YouTube link"
+        aria-label="Video link"
         aria-invalid={invalid}
         suppressHydrationWarning
         className="h-9 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-label-secondary"

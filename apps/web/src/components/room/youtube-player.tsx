@@ -86,7 +86,7 @@ function applyCaptions(p: YT.Player | null, on: boolean) {
   }
 }
 
-interface Props {
+export interface PlayerProps {
   playback: PlaybackState;
   serverNow: () => number;
   canControl: boolean;
@@ -111,7 +111,7 @@ export function YouTubePlayer({
   onLive,
   onSkip,
   hasQueue,
-}: Props) {
+}: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YT.Player | null>(null);

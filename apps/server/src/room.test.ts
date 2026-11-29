@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expectedPosition, parseYouTubeId } from "@watchalong/shared";
+import { expectedPosition, parseMediaUrl, parseYouTubeId } from "@watchalong/shared";
 import { Room, RoomError } from "./room.js";
 
 const video = (id: string) => ({ videoId: id, title: id, author: "", thumbnail: "" });
@@ -232,4 +232,45 @@ test("by default only the host and moderators can add or control videos", () => 
   r.setRole(host.id, viewer.id, "mod");
   r.load(viewer.id, video("ddddddddddd"));
   assert.equal(r.playbackView().video?.videoId, "ddddddddddd", "moderators can");
+});
+
+test("parseMediaUrl handles YouTube links and Twitch/Kick channels", () => {
+  assert.deepEqual(parseMediaUrl("https://youtu.be/dQw4w9WgXcQ"), { provider: "youtube", id: "dQw4w9WgXcQ" });
+  assert.deepEqual(parseMediaUrl("https://www.twitch.tv/Shroud"), { provider: "twitch", id: "shroud" });
+  assert.deepEqual(parseMediaUrl("twitch.tv/shroud?sr=a"), { provider: "twitch", id: "shroud" });
+  assert.deepEqual(parseMediaUrl("https://m.twitch.tv/shroud"), { provider: "twitch", id: "shroud" });
+  assert.equal(parseMediaUrl("https://www.twitch.tv/videos/2283746512"), null, "Twitch past broadcasts aren't supported");
+  assert.equal(parseMediaUrl("https://m.twitch.tv/shroud/video/2283746512"), null);
+  assert.deepEqual(parseMediaUrl("https://kick.com/xQc"), { provider: "kick", id: "xqc" });
+  assert.deepEqual(parseMediaUrl("https://player.kick.com/some-streamer"), { provider: "kick", id: "some-streamer" });
+  assert.equal(parseMediaUrl("https://www.twitch.tv/directory"), null);
+  assert.equal(parseMediaUrl("https://www.twitch.tv/shroud/clip/AbcDef"), null);
+  assert.equal(parseMediaUrl("https://kick.com/browse"), null);
+  assert.equal(parseMediaUrl("https://kick.com/video/0b1c2d3e"), null);
+  assert.equal(parseMediaUrl("https://evil.com/shroud"), null);
+});
+
+test("Twitch and Kick channels play as live from the start", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  r.load(a.id, { provider: "kick", videoId: "streamer", title: "streamer on Kick", author: "streamer", thumbnail: "", live: true });
+  const pb = r.playbackView();
+  assert.equal(pb.live, true);
+  assert.equal(pb.video?.provider, "kick");
+});
+
+test("the same id on different platforms can both be queued", () => {
+  const r = mk();
+  const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  r.enqueue(a.id, { provider: "twitch", videoId: "streamer", title: "t", author: "", thumbnail: "", live: true });
+  r.enqueue(a.id, { provider: "kick", videoId: "streamer", title: "k", author: "", thumbnail: "", live: true });
+  assert.throws(() => r.enqueue(a.id, { provider: "kick", videoId: "streamer", title: "k", author: "", thumbnail: "" }), RoomError);
+  r.enqueue(a.id, video("aaaaaaaaaaa"));
+  r.skip(a.id);
+  assert.equal(r.playbackView().video?.provider, "twitch");
+  assert.equal(r.playbackView().live, true);
+  r.skip(a.id);
+  r.skip(a.id);
+  assert.equal(r.playbackView().video?.provider, undefined, "YouTube stays provider-less for older clients");
+  assert.equal(r.playbackView().live, undefined);
 });

@@ -4,6 +4,7 @@ import type { QueueItem } from "@watchalong/shared";
 import { Play, ThumbsUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { VideoThumb } from "./video-thumb";
 
 interface Props {
   queue: QueueItem[];
@@ -63,8 +64,7 @@ export function UpNext({ queue, selfId, canControl, isStaff, onVote, onRemove, o
         )}
       >
         <div className={cn("relative overflow-hidden rounded-xl bg-fill", layout === "shelf" ? "aspect-video" : "aspect-video w-28 shrink-0")}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={q.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
+          <VideoThumb video={q} />
           {i === 0 && (
             <span className="glass-dark absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
               NEXT
