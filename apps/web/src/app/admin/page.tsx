@@ -425,21 +425,31 @@ export default function AdminPage() {
                     err.level === "warn" ? "border-amber-500/25 bg-amber-500/5" : "border-destructive/20 bg-destructive/5",
                   )}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                        {err.source}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                          err.level === "warn" ? "bg-amber-500/15 text-amber-500" : "bg-destructive/15 text-destructive",
+                        )}
+                      >
+                        {err.level === "warn" ? "Warning" : "Error"}
                       </span>
-                      <span className="font-medium text-foreground">{err.message}</span>
+                      <span className="text-[13px] leading-snug font-medium text-foreground">{err.message}</span>
                     </div>
-                    <span className="font-mono text-[11px] text-label-secondary">
+                    <span className="shrink-0 font-mono text-[11px] text-label-secondary">
                       {new Date(err.ts).toLocaleTimeString()}
                     </span>
                   </div>
                   {err.detail && (
-                    <pre className="mt-2 overflow-x-auto rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-relaxed text-label-secondary">
-                      {err.detail}
-                    </pre>
+                    <details className="mt-1.5">
+                      <summary className="cursor-pointer text-[11px] text-label-secondary select-none">
+                        Technical details ({err.source})
+                      </summary>
+                      <pre className="mt-1.5 overflow-x-auto rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-relaxed text-label-secondary">
+                        {err.detail}
+                      </pre>
+                    </details>
                   )}
                 </div>
               ))}
@@ -463,7 +473,7 @@ export default function AdminPage() {
               <input
                 value={eventQuery}
                 onChange={(e) => setEventQuery(e.target.value)}
-                placeholder="Filter: room code, event…"
+                placeholder="Search: room code, word…"
                 aria-label="Filter activity"
                 className="h-8 w-48 rounded-full bg-fill px-3 text-xs outline-none"
               />
@@ -472,28 +482,33 @@ export default function AdminPage() {
               </Button>
             </div>
           </div>
-          <div className="scrollbar-thin flex max-h-[480px] flex-col gap-1 overflow-y-auto pr-1 font-mono text-[11px]">
+          <div className="scrollbar-thin flex max-h-[480px] flex-col overflow-y-auto pr-1">
             {(stats.events ?? [])
               .filter((e) => eventLevel === "all" || e.level !== "info")
               .filter((e) => !eventQuery || JSON.stringify(e).toLowerCase().includes(eventQuery.toLowerCase()))
               .map((e, i) => {
-                const { ts, level, event, ...rest } = e;
+                const { ts, level, event, summary, ...rest } = e;
+                const raw = Object.entries(rest)
+                  .filter(([k, v]) => v !== undefined && v !== null && k !== "stack")
+                  .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+                  .join(" ");
                 return (
-                  <div key={`${ts}-${i}`} className="flex gap-2 rounded-lg px-2 py-1 hover:bg-fill">
-                    <span className="shrink-0 text-label-secondary">{new Date(ts).toLocaleTimeString()}</span>
+                  <div
+                    key={`${ts}-${i}`}
+                    title={`${event}  ${raw}`}
+                    className="flex gap-3 rounded-lg px-2 py-1.5 font-sans text-[12.5px] hover:bg-fill"
+                  >
+                    <span className="shrink-0 font-mono text-[11px] leading-5 text-label-secondary">
+                      {new Date(ts).toLocaleTimeString()}
+                    </span>
                     <span
                       className={cn(
-                        "shrink-0 font-semibold",
-                        level === "error" ? "text-destructive" : level === "warn" ? "text-amber-500" : "text-foreground",
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        level === "error" ? "bg-destructive" : level === "warn" ? "bg-amber-500" : "bg-label-secondary/40",
                       )}
-                    >
-                      {event}
-                    </span>
-                    <span className="min-w-0 break-all text-label-secondary">
-                      {Object.entries(rest)
-                        .filter(([k, v]) => v !== undefined && v !== null && k !== "stack")
-                        .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
-                        .join(" ")}
+                    />
+                    <span className={cn("min-w-0", level === "info" ? "text-label-secondary" : "text-foreground")}>
+                      {typeof summary === "string" ? summary : `${event} ${raw}`}
                     </span>
                   </div>
                 );

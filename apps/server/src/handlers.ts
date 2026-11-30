@@ -22,7 +22,17 @@ const RECONNECT_GRACE_MS = 20_000;
 const SLOW_DOWN = "Slow down a little.";
 
 /** Frequent or private events whose successes aren't logged (failures always are). */
-const QUIET_EVENTS = new Set(["chat:send", "chat:typing", "chat:tapback", "reaction:send", "voice:signal"]);
+const QUIET_EVENTS = new Set([
+  "chat:send",
+  "chat:typing",
+  "chat:tapback",
+  "reaction:send",
+  "voice:signal",
+  // These log their own, more detailed line on success.
+  "room:join",
+  "player:load",
+  "player:rate",
+]);
 
 const limits = {
   chat: new RateLimiter(8, 1),
@@ -69,6 +79,7 @@ const schemas = {
     ]),
   }),
   position: z.object({ position: z.number().finite() }),
+  rate: z.object({ rate: z.union([z.literal(1), z.literal(1.25), z.literal(1.5), z.literal(2)]), position: z.number().finite() }),
   url: z.object({ url: z.string().min(1).max(500) }),
   qid: z.object({ qid: z.string().max(32) }),
   loadId: z.object({ loadId: z.number().int() }),
@@ -253,6 +264,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
             playing: restored.playing,
             position: restored.position,
             live: restored.live,
+            rate: restored.rate,
             queue: restored.queue.map(rebuildVideo).filter((v) => v !== null),
           },
           member,
@@ -356,6 +368,16 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       emitPlayback(room);
       emitSystem(room, `${m.name} started “${video.title}”`);
       logInfo("player.load", { room: room.id, member: memberId, video: `${video.provider ?? "youtube"}:${video.videoId}` });
+    });
+
+    on("player:rate", (raw: unknown) => {
+      rate(limits.player);
+      const p = schemas.rate.parse(raw);
+      const { room, memberId } = ctx();
+      if (!room.setRate(memberId, p.rate, p.position)) return;
+      emitPlayback(room);
+      emitSystem(room, `${room.requireMember(memberId).name} set the speed to ${p.rate}x for everyone`);
+      logInfo("player.rate", { room: room.id, member: memberId, rate: p.rate });
     });
 
     for (const action of ["play", "pause", "seek"] as const) {
@@ -536,7 +558,8 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     socket.on("disconnect", (reason) => {
       // "transport close" = tab closed or network dropped, "ping timeout" = connection went
       // silent (phone sleep, bad network), "server shutting down" = restart/redeploy.
-      const unexpected = reason === "ping timeout" || reason === "transport error";
+      // Only worth a warning when someone was actually in a room.
+      const unexpected = (reason === "ping timeout" || reason === "transport error") && !!socket.data.roomId;
       (unexpected ? logWarn : logInfo)("socket.disconnect", {
         sid: socket.id,
         reason,

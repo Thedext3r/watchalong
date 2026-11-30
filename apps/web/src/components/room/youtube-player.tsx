@@ -1,7 +1,7 @@
 "use client";
 
 import { report } from "@/lib/report";
-import { expectedPosition, type PlaybackState } from "@watchalong/shared";
+import { PLAYBACK_RATES, expectedPosition, type PlaybackRate, type PlaybackState } from "@watchalong/shared";
 import {
   LoaderCircle,
   Lock,
@@ -55,8 +55,6 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
-const PLAYBACK_RATES = [1, 1.5, 2] as const;
-type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
 /** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
 const LAYOUT_W = 3840;
@@ -98,6 +96,8 @@ export interface PlayerProps {
   onPlay: (position: number) => void;
   onPause: (position: number) => void;
   onSeek: (position: number) => void;
+  /** Change the speed for the whole room. */
+  onRate?: (rate: PlaybackRate, position: number) => void;
   onEnded: (loadId: number) => void;
   /** Report that the current video turned out to be a live stream. */
   onLive: (loadId: number) => void;
@@ -112,6 +112,7 @@ export function YouTubePlayer({
   onPlay,
   onPause,
   onSeek,
+  onRate,
   onEnded,
   onLive,
   onSkip,
@@ -149,8 +150,8 @@ export function YouTubePlayer({
   const [ytState, setYtState] = useState<number>(PS.UNSTARTED);
   const [captions, setCaptions] = useState(false);
   const captionsRef = useRef(false);
-  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
-  const playbackRateRef = useRef<PlaybackRate>(1);
+  // The room's speed: everyone watches at the same speed, so sync holds at 2x too.
+  const playbackRate: PlaybackRate = playback.live ? 1 : (playback.rate ?? 1);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<string | null>(null);
   /** The player's layout box, scaled down to fit (see the ResizeObserver below). */
@@ -235,11 +236,6 @@ export function YouTubePlayer({
               const data = (p as unknown as { getVideoData?: () => { isLive?: boolean } })?.getVideoData?.();
               if (data?.isLive || pbRef.current.live) goLive(p);
               applyCaptions(p, captionsRef.current);
-              try {
-                p?.setPlaybackRate?.(playbackRateRef.current);
-              } catch {
-                /* ignore */
-              }
             }
             if (e.data === PS.ENDED) endedRef.current(pbRef.current.loadId);
           },
@@ -331,6 +327,14 @@ export function YouTubePlayer({
         p.cueVideoById(args);
       }
       return;
+    }
+
+    // Match the room's speed (YouTube resets it on some loads, so check every tick).
+    const wantRate = pb.live ? 1 : (pb.rate ?? 1);
+    try {
+      if (p.getPlaybackRate?.() !== wantRate) p.setPlaybackRate?.(wantRate);
+    } catch {
+      /* ignore */
     }
 
     const state = p.getPlayerState();
@@ -703,24 +707,26 @@ export function YouTubePlayer({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
+                        // aria-disabled (not disabled) so viewers still get the tooltip.
+                        aria-disabled={!canControl || !onRate}
                         onClick={() => {
-                          const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
-                          const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-                          playbackRateRef.current = next;
-                          setPlaybackRate(next);
-                          try {
-                            playerRef.current?.setPlaybackRate?.(next);
-                          } catch {
-                            /* ignore */
-                          }
+                          if (!canControl || !onRate) return;
+                          const next = PLAYBACK_RATES[(PLAYBACK_RATES.indexOf(playbackRate) + 1) % PLAYBACK_RATES.length];
+                          onRate?.(next, playerRef.current?.getCurrentTime() ?? expectedPosition(playback, serverNow()));
                         }}
-                        aria-label={`Playback speed ${playbackRate}x`}
-                        className={cn(glassBtn, "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums")}
+                        aria-label={`Speed ${playbackRate}x for everyone`}
+                        className={cn(
+                          glassBtn,
+                          "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums aria-disabled:cursor-default",
+                          playbackRate !== 1 && "bg-white text-black hover:bg-white/90",
+                        )}
                       >
                         {playbackRate}x
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
+                    <TooltipContent>
+                      {canControl ? `Speed for everyone (${playbackRate}x). Tap to change` : `Everyone is watching at ${playbackRate}x`}
+                    </TooltipContent>
                   </Tooltip>
                 )}
                 <Tooltip>

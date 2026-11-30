@@ -5,6 +5,7 @@ import {
   type ChatMessage,
   type ClientToServerEvents,
   type Member,
+  type PlaybackRate,
   type PlaybackState,
   type QueueItem,
   ROOM_GONE,
@@ -118,6 +119,7 @@ export function useRoom(roomId: string) {
       live: !!p.live,
       playing: p.playing,
       position: expectedPosition(p, Date.now() + offsetRef.current),
+      rate: p.rate,
       queue: s.queue.map(vid),
     };
   }, []);
@@ -272,7 +274,7 @@ export function useRoom(roomId: string) {
         setStatus("reconnecting");
         downSinceRef.current = Date.now();
         // Sent once we're back online (a beacon can't get out while the network is down).
-        pendingDisconnectRef.current = `${reason} after ${Math.round((Date.now() - connectedAtRef.current) / 1000)}s connected; ${netInfo()}`;
+        if (!pendingDisconnectRef.current) pendingDisconnectRef.current = `${reason} after ${Math.round((Date.now() - connectedAtRef.current) / 1000)}s connected; ${netInfo()}`;
       }
     });
     socket.on("connect_error", (err) => {
@@ -334,8 +336,37 @@ export function useRoom(roomId: string) {
 
     const resync = setInterval(() => socket.connected && syncClock(socket), 60_000);
 
+    // Phones pause pages in the background, and the connection often dies without the
+    // app noticing for a minute or more. When the page comes back (or the network
+    // does), check the connection right away and reconnect at once if it's dead.
+    let hiddenAt = 0;
+    const checkConnection = async (why: string) => {
+      if (!credsRef.current) return;
+      const alive =
+        socket.connected &&
+        (await socket
+          .timeout(3000)
+          .emitWithAck("time:sync")
+          .then(() => true)
+          .catch(() => false));
+      if (alive) return;
+      pendingDisconnectRef.current ??= `dead connection found on ${why}; ${netInfo()}`;
+      report("info.resume_reconnect", `Reconnecting right away after ${why}`, { detail: netInfo() });
+      socket.disconnect();
+      socket.connect();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 5000) void checkConnection(`${Math.round((Date.now() - hiddenAt) / 1000)}s in the background`);
+    };
+    const onOnline = () => void checkConnection("the network came back");
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+
     return () => {
       clearInterval(resync);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
       if (credsRef.current) socket.emit("room:leave");
       socket.removeAllListeners();
       socket.disconnect();
@@ -425,6 +456,7 @@ export function useRoom(roomId: string) {
       play: (position: number) => s()?.emit("player:play", { position }),
       pause: (position: number) => s()?.emit("player:pause", { position }),
       seek: (position: number) => s()?.emit("player:seek", { position }),
+      setRate: (rate: PlaybackRate, position: number) => s()?.emit("player:rate", { rate, position }),
       ended: (loadId: number) => s()?.emit("player:ended", { loadId }),
       live: (loadId: number) => s()?.emit("player:live", { loadId }),
       skip: () => s()?.emit("queue:skip"),
