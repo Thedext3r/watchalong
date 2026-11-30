@@ -345,7 +345,7 @@ export function RoomView({ roomId }: { roomId: string }) {
               <MediaPlayer
                 playback={s.playback}
                 serverNow={room.serverNow}
-                canControl={canControl}
+                canControl={self.role === "host"}
                 isHost={self.role === "host"}
                 onPlay={actions.play}
                 onPause={actions.pause}

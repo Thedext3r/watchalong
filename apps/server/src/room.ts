@@ -449,27 +449,32 @@ export class Room {
     };
   }
 
+  requireHost(actorId: string): Member {
+    const m = this.requireMember(actorId);
+    if (m.role !== "host") throw new RoomError("Only the host can control playback.");
+    return m;
+  }
+
   play(actorId: string, position: number) {
-    this.requireControl(actorId);
+    this.requireHost(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, playing: true, position: this.clampPos(position), updatedAt: Date.now() };
   }
 
   pause(actorId: string, position: number) {
-    this.requireControl(actorId);
+    this.requireHost(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, playing: false, position: this.clampPos(position), updatedAt: Date.now() };
   }
 
   seek(actorId: string, position: number) {
-    this.requireControl(actorId);
+    this.requireHost(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, position: this.clampPos(position), updatedAt: Date.now() };
   }
 
   setRate(actorId: string, rate: PlaybackRate) {
-    const m = this.requireMember(actorId);
-    if (m.role !== "host") throw new RoomError("Only the host can change playback speed.");
+    this.requireHost(actorId);
     if (!this.playback.video || this.playback.live) return;
     const now = Date.now();
     const pos = this.clampPos(expectedPosition(this.playback, now));
@@ -477,8 +482,7 @@ export class Room {
   }
 
   setCaptions(actorId: string, enabled: boolean) {
-    const m = this.requireMember(actorId);
-    if (m.role !== "host") throw new RoomError("Only the host can change captions.");
+    this.requireHost(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, captions: enabled };
   }
