@@ -256,7 +256,7 @@ export default function AdminPage() {
         {view === "overview" && (
         <>
         {/* KPI Cards */}
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
             <div className="flex items-center justify-between text-xs text-label-secondary">
               <span>Live Rooms</span>

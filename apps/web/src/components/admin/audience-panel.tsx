@@ -10,7 +10,7 @@ const PROVIDER: Record<string, string> = { youtube: "YouTube", twitch: "Twitch",
 export function AudiencePanel({ insights }: { insights: AdminInsights }) {
   const devices = insights.devices;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
         <div className="mb-1 flex items-center gap-2">
           <MonitorSmartphone className="size-4 text-primary" />
@@ -58,7 +58,7 @@ export function AudiencePanel({ insights }: { insights: AdminInsights }) {
       </section>
 
       <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <PlayCircle className="size-4 text-primary" />
           <h2 className="text-sm font-semibold tracking-tight">Most watched</h2>
           <span className="text-[11px] text-label-secondary">since the last restart</span>
@@ -66,7 +66,7 @@ export function AudiencePanel({ insights }: { insights: AdminInsights }) {
         {insights.topVideos.length === 0 ? (
           <p className="py-8 text-center text-xs text-label-secondary">Nothing played yet.</p>
         ) : (
-          <ol className="grid gap-1.5">
+          <ol className="grid grid-cols-1 gap-1.5">
             {insights.topVideos.map((v, i) => (
               <li key={`${v.provider}:${v.videoId}`} className="flex items-center gap-3 rounded-xl bg-fill/60 px-3 py-2 text-xs">
                 <span className="w-4 shrink-0 text-center font-semibold text-label-secondary tabular-nums">{i + 1}</span>

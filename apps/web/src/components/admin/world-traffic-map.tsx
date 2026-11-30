@@ -43,7 +43,7 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
   const totalVisits = countryRows.reduce((n, c) => n + c.visits, 0);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)] lg:col-span-2">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -153,7 +153,7 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
       {/* Beside the map (wide screens) the card matches the map's height and the list fills
           it; h-0 + min-h-full stops a long list from stretching the row. */}
       <div className="flex flex-col rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)] lg:h-0 lg:min-h-full">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary" />
             <h2 className="text-sm font-semibold tracking-tight">Regions & Cities</h2>
@@ -166,13 +166,13 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
 
         {/* Countries: share of visits, so the card says something even with few cities. */}
         {countryRows.length > 0 && (
-          <div className="mb-3 grid gap-2 border-b border-separator/60 pb-3">
+          <div className="mb-3 grid grid-cols-1 gap-2 border-b border-separator/60 pb-3">
             {countryRows.slice(0, 5).map((c) => {
               const share = totalVisits ? Math.round((c.visits / totalVisits) * 100) : 0;
               return (
                 <div key={c.country} className="text-xs">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{c.country}</span>
+                    <span className="min-w-0 truncate font-medium">{c.country}</span>
                     <span className="shrink-0 text-label-secondary tabular-nums">
                       {c.active > 0 && <span className="mr-1.5 text-system-green">{c.active} live</span>}
                       {share}%
