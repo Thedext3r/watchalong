@@ -238,8 +238,9 @@ export function YouTubePlayer({
               const data = (p as unknown as { getVideoData?: () => { isLive?: boolean } })?.getVideoData?.();
               if (data?.isLive || pbRef.current.live) goLive(p);
               applyCaptions(p, captionsRef.current);
+              const wantRate = pbRef.current.live ? 1 : playbackRateRef.current;
               try {
-                p?.setPlaybackRate?.(playbackRateRef.current);
+                if (p?.getPlaybackRate?.() !== wantRate) p?.setPlaybackRate?.(wantRate);
               } catch {
                 /* ignore */
               }
@@ -315,11 +316,6 @@ export function YouTubePlayer({
 
     const target = expectedPosition(pb, serverNow());
     const targetRate = pb.live ? 1 : (pb.playbackRate ?? 1);
-    try {
-      if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
-    } catch {
-      /* ignore */
-    }
 
     if (loadedRef.current !== pb.loadId) {
       loadedRef.current = pb.loadId;
@@ -357,6 +353,15 @@ export function YouTubePlayer({
     const live = isLiveRef.current;
     const canSeek = Date.now() - lastSeekRef.current > SEEK_COOLDOWN_MS && state !== PS.BUFFERING;
     const nearEnd = dur > 0 && target > dur - 1;
+    const driftLimit = DRIFT_PLAYING * targetRate;
+
+    if (!live && state === PS.PLAYING) {
+      try {
+        if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
+      } catch {
+        /* ignore */
+      }
+    }
 
     if (pb.playing) {
       if (state !== PS.PLAYING && state !== PS.BUFFERING && state !== PS.ENDED) {
@@ -373,7 +378,7 @@ export function YouTubePlayer({
           playAttemptRef.current = Date.now();
         }
       }
-      if (!live && !nearEnd && canSeek && Math.abs(current - target) > DRIFT_PLAYING) {
+      if (!live && !nearEnd && canSeek && Math.abs(current - target) > driftLimit) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
@@ -716,6 +721,7 @@ export function YouTubePlayer({
                           const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
                           const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
                           playbackRateRef.current = next;
+                          lastSeekRef.current = Date.now();
                           try {
                             playerRef.current?.setPlaybackRate?.(next);
                           } catch {
