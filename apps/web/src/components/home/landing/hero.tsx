@@ -100,18 +100,20 @@ export function Hero() {
         depth={-0.6}
         className="pointer-events-none absolute inset-x-0 -top-20 -bottom-40 -z-10 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
       >
+        {/* Radial gradients, not filter: blur(). A 140px blur on elements this big is very
+            expensive on phone GPUs and could stop the page from showing at all. */}
         <motion.div
-          className="absolute top-[-10%] left-[10%] size-[34rem] rounded-full bg-brand-pink/12 blur-[140px] dark:bg-brand-pink/8"
+          className="absolute top-[-25%] left-[-5%] size-[52rem] rounded-full bg-[radial-gradient(closest-side,rgb(255_61_165/0.12),transparent)] dark:bg-[radial-gradient(closest-side,rgb(255_61_165/0.08),transparent)]"
           animate={reduce ? undefined : { x: [0, 80, -40, 0], y: [0, 40, 80, 0] }}
           transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute top-[5%] right-[5%] size-[36rem] rounded-full bg-brand-cyan/14 blur-[140px] dark:bg-brand-cyan/4"
+          className="absolute top-[-10%] right-[-10%] size-[54rem] rounded-full bg-[radial-gradient(closest-side,rgb(61_225_255/0.14),transparent)] dark:bg-[radial-gradient(closest-side,rgb(61_225_255/0.05),transparent)]"
           animate={reduce ? undefined : { x: [0, -60, 30, 0], y: [0, 60, -20, 0] }}
           transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute top-[35%] left-[35%] size-[28rem] rounded-full bg-brand-lime/10 blur-[140px] dark:bg-brand-lime/5"
+          className="absolute top-[20%] left-[20%] size-[44rem] rounded-full bg-[radial-gradient(closest-side,rgb(198_255_61/0.1),transparent)] dark:bg-[radial-gradient(closest-side,rgb(198_255_61/0.05),transparent)]"
           animate={reduce ? undefined : { x: [0, 50, -50, 0], y: [0, -40, 30, 0] }}
           transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }}
         />
@@ -128,7 +130,9 @@ export function Hero() {
       )}
 
       <motion.div style={{ y: titleY, opacity: titleOpacity, scale: titleScale }} className="relative px-5 text-center">
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+        {/* Entrances use CSS animations: they run as soon as the page arrives, so phones
+            don't stare at a black screen while JavaScript loads. */}
+        <div className="animate-rise-in">
           {liveCount > 0 ? (
             // Something is on right now: make jumping in the first thing people see.
             <a
@@ -158,62 +162,41 @@ export function Hero() {
               </button>
             </CreateRoomDialog>
           )}
-        </motion.div>
+        </div>
 
         <h1 className="text-display mx-auto mt-8 max-w-5xl text-[clamp(3.25rem,11vw,9rem)] leading-[0.95]">
           {words.map((w, n) => (
-            <motion.span
-              key={w}
-              className="inline-block"
-              initial={{ opacity: 0, y: 40, filter: "blur(14px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              transition={{ delay: 0.15 + n * 0.12, duration: 0.9, ease: [0.32, 0.72, 0, 1] }}
-            >
+            <span key={w} className="animate-rise-in inline-block" style={{ animationDelay: `${0.1 + n * 0.1}s` }}>
               {w}
               {n < words.length - 1 && " "}
-            </motion.span>
+            </span>
           ))}
         </h1>
 
-        <motion.p
-          className="text-display mt-4 text-[clamp(1.6rem,4.5vw,3.25rem)] text-muted-foreground"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.8 }}
-        >
+        <p className="text-display animate-rise-in mt-4 text-[clamp(1.6rem,4.5vw,3.25rem)] text-muted-foreground [animation-delay:0.3s]">
           Made for{" "}
           <span className="relative inline-flex min-w-[6ch] justify-start text-left">
             <AnimatePresence mode="wait">
               <motion.span
                 key={USES[i]}
                 className="bg-gradient-to-r from-brand-pink via-[#9b5cff] to-[#18a8c9] dark:via-brand-cyan dark:to-brand-lime bg-clip-text pb-[0.08em] text-transparent"
-                initial={{ opacity: 0, y: "45%", filter: "blur(8px)" }}
-                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                exit={{ opacity: 0, y: "-45%", filter: "blur(8px)" }}
+                initial={{ opacity: 0, y: "45%" }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: "-45%" }}
                 transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
               >
                 {USES[i]}.
               </motion.span>
             </AnimatePresence>
           </span>
-        </motion.p>
+        </p>
 
-        <motion.p
-          className="mx-auto mt-6 max-w-xl text-lg text-pretty text-muted-foreground sm:text-xl"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.75, duration: 0.8 }}
-        >
+        <p className="animate-rise-in mx-auto mt-6 max-w-xl text-lg text-pretty text-muted-foreground [animation-delay:0.4s] sm:text-xl">
           Turn any YouTube video, or a live stream on YouTube, Twitch or Kick, into a watch party. Perfect sync, voice and chat, reactions, and a shared
           queue. Free, with nothing to install.
-        </motion.p>
+        </p>
 
-        <motion.div
-          className="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6"
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.9, duration: 0.7 }}
-        >
+        <div className="animate-rise-in mt-9 flex flex-col items-center justify-center gap-4 [animation-delay:0.5s] sm:flex-row sm:gap-6">
           <CreateRoomDialog>
             <Button size="xl" className="shadow-[0_8px_30px_rgba(198,255,61,0.35)]">
               Start a Watch Party
@@ -224,7 +207,7 @@ export function Hero() {
               Join with a code <ChevronRight className="size-4" />
             </Button>
           </JoinCodeDialog>
-        </motion.div>
+        </div>
       </motion.div>
     </section>
   );

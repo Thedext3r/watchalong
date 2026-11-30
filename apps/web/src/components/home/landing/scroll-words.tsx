@@ -8,9 +8,9 @@ const TEXT =
 
 function Word({ word, progress, range }: { word: string; progress: MotionValue<number>; range: [number, number] }) {
   const opacity = useTransform(progress, range, [0.14, 1]);
-  const blur = useTransform(progress, range, ["blur(3px)", "blur(0px)"]);
+  // Opacity only: a blur filter on every word, updated each scroll frame, made phones lag.
   return (
-    <motion.span style={{ opacity, filter: blur }} className="mr-[0.25em] inline-block">
+    <motion.span style={{ opacity }} className="mr-[0.25em] inline-block">
       {word}
     </motion.span>
   );
