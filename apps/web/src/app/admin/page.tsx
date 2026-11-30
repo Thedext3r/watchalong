@@ -42,6 +42,8 @@ export default function AdminPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [clearingErrors, setClearingErrors] = useState(false);
+  const [eventLevel, setEventLevel] = useState<"all" | "problems">("all");
+  const [eventQuery, setEventQuery] = useState("");
 
   const loadStats = useCallback(async (pw: string, silent = false) => {
     if (!silent) setLoading(true);
@@ -76,12 +78,16 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
+    let saved: string | null = null;
     try {
-      const saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
-      if (saved) void loadStats(saved);
+      saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
     } catch {
       /* ignore */
     }
+    if (!saved) return;
+    // Load after this render rather than setting state inside the effect body.
+    const t = setTimeout(() => void loadStats(saved), 0);
+    return () => clearTimeout(t);
   }, [loadStats]);
 
   useEffect(() => {
@@ -195,7 +201,7 @@ export default function AdminPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-semibold tracking-tight">Couch Admin</h1>
+                <h1 className="text-xl font-semibold tracking-tight">Syncd Admin</h1>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-system-green/15 px-2.5 py-0.5 text-[11px] font-medium text-system-green">
                   <span className="size-1.5 animate-pulse rounded-full bg-system-green" />
                   Live
@@ -394,7 +400,7 @@ export default function AdminPage() {
             <div className="flex items-center gap-2">
               <AlertTriangle className={cn("size-4", stats.errors.length > 0 ? "text-destructive" : "text-label-secondary")} />
               <h2 className="text-sm font-semibold tracking-tight">
-                Error Logs ({stats.errors.length})
+                Errors & warnings ({stats.errors.length})
               </h2>
             </div>
             {stats.errors.length > 0 && (
@@ -407,12 +413,18 @@ export default function AdminPage() {
 
           {stats.errors.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-label-secondary">
-              No server errors recorded.
+              No errors or warnings recorded since the last restart.
             </div>
           ) : (
             <div className="scrollbar-thin flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-1">
               {stats.errors.map((err) => (
-                <div key={err.id} className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs">
+                <div
+                  key={err.id}
+                  className={cn(
+                    "rounded-xl border p-3 text-xs",
+                    err.level === "warn" ? "border-amber-500/25 bg-amber-500/5" : "border-destructive/20 bg-destructive/5",
+                  )}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
@@ -433,6 +445,61 @@ export default function AdminPage() {
               ))}
             </div>
           )}
+        </section>
+
+        {/* Activity: every server event (joins, disconnects with reasons, restores, client reports) */}
+        <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity className="size-4 text-label-secondary" />
+              <h2 className="text-sm font-semibold tracking-tight">Activity ({stats.events?.length ?? 0})</h2>
+              {stats.memory && (
+                <span className="text-xs text-label-secondary">
+                  · {stats.memory.rssMb} MB memory
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={eventQuery}
+                onChange={(e) => setEventQuery(e.target.value)}
+                placeholder="Filter: room code, event…"
+                aria-label="Filter activity"
+                className="h-8 w-48 rounded-full bg-fill px-3 text-xs outline-none"
+              />
+              <Button variant="outline" size="sm" onClick={() => setEventLevel((l) => (l === "all" ? "problems" : "all"))}>
+                {eventLevel === "all" ? "All events" : "Problems only"}
+              </Button>
+            </div>
+          </div>
+          <div className="scrollbar-thin flex max-h-[480px] flex-col gap-1 overflow-y-auto pr-1 font-mono text-[11px]">
+            {(stats.events ?? [])
+              .filter((e) => eventLevel === "all" || e.level !== "info")
+              .filter((e) => !eventQuery || JSON.stringify(e).toLowerCase().includes(eventQuery.toLowerCase()))
+              .map((e, i) => {
+                const { ts, level, event, ...rest } = e;
+                return (
+                  <div key={`${ts}-${i}`} className="flex gap-2 rounded-lg px-2 py-1 hover:bg-fill">
+                    <span className="shrink-0 text-label-secondary">{new Date(ts).toLocaleTimeString()}</span>
+                    <span
+                      className={cn(
+                        "shrink-0 font-semibold",
+                        level === "error" ? "text-destructive" : level === "warn" ? "text-amber-500" : "text-foreground",
+                      )}
+                    >
+                      {event}
+                    </span>
+                    <span className="min-w-0 break-all text-label-secondary">
+                      {Object.entries(rest)
+                        .filter(([k, v]) => v !== undefined && v !== null && k !== "stack")
+                        .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+                        .join(" ")}
+                    </span>
+                  </div>
+                );
+              })}
+            {!stats.events?.length && <div className="py-8 text-center text-label-secondary">No activity recorded yet.</div>}
+          </div>
         </section>
       </div>
     </main>

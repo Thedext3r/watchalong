@@ -1,5 +1,6 @@
 "use client";
 
+import { report } from "@/lib/report";
 import { canSpeak, type ClientToServerEvents, type Member, type ServerToClientEvents, type VoiceMode, type VoiceSignal } from "@watchalong/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
@@ -136,6 +137,7 @@ export function useVoice({
         peer.analyser = makeAnalyser(stream);
       };
       pc.onconnectionstatechange = async () => {
+        if (pc.connectionState === "failed") report("voice.peer_failed", "Voice connection to a peer failed", { detail: `initiator=${peer.initiator}` });
         if (pc.connectionState === "failed" && peer.initiator && joinedRef.current) {
           try {
             const offer = await pc.createOffer({ iceRestart: true });
@@ -196,6 +198,7 @@ export function useVoice({
         }
       } catch (e) {
         console.warn("voice signaling failed", e);
+        report("voice.signaling_failed", e instanceof Error ? e.message : String(e));
       }
     },
     [createPeer, signal],
@@ -237,7 +240,8 @@ export function useVoice({
             if (cancelled) return stream.getTracks().forEach((t) => t.stop());
             localStream.current = stream;
             localAnalyser.current = makeAnalyser(stream);
-          } catch {
+          } catch (e) {
+            report("voice.mic_failed", e instanceof Error ? `${e.name}: ${e.message}` : String(e));
             toast.error("Couldn't use your microphone. Check your browser's permission settings.");
             getSocket()?.emit("voice:mute", true);
             return;

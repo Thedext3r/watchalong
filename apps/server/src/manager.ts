@@ -1,6 +1,7 @@
-import { LIMITS, type RoomSummary, type VideoInfo, type Visibility } from "@watchalong/shared";
+import { LIMITS, type ControlMode, type RoomSummary, type VideoInfo, type Visibility, type VoiceMode } from "@watchalong/shared";
 import { Room, RoomError } from "./room.js";
 import type { RoomStore } from "./store.js";
+import { logError, logInfo } from "./log.js";
 import { hashPassword, roomCode } from "./util.js";
 
 export interface ManagerOptions {
@@ -60,13 +61,54 @@ export class RoomManager {
     return room;
   }
 
+  /**
+   * Bring back a room lost in a restart, under its old code, from what a returning
+   * client remembered. Returns the existing room if someone else restored it first.
+   */
+  async restore(
+    id: string,
+    input: {
+      name: string;
+      visibility: Visibility;
+      password?: string;
+      ownerKey: string | null;
+      ownerHash: string | null;
+      controls: ControlMode;
+      voice: VoiceMode;
+      scheduledAt: number | null;
+      scheduledVideo: VideoInfo | null;
+      startedAt: number | null;
+    },
+  ): Promise<{ room: Room; restored: boolean }> {
+    const passwordHash = input.password ? await hashPassword(input.password) : null;
+    const existing = this.rooms.get(id); // someone may have restored it while we hashed
+    if (existing) return { room: existing, restored: false };
+    if (this.rooms.size >= this.opts.maxRooms) throw new RoomError("The server is at capacity. Try again soon.");
+    const room = new Room({
+      id,
+      name: input.name.slice(0, LIMITS.roomNameMax) || "Watch Party",
+      visibility: input.visibility,
+      passwordHash,
+      ownerKey: input.ownerKey,
+      ownerHash: input.ownerHash,
+      controls: input.controls,
+      voice: input.voice,
+      scheduledAt: input.scheduledAt,
+      scheduledVideo: input.scheduledVideo,
+      startedAt: input.startedAt,
+    });
+    this.rooms.set(id, room);
+    await this.persist(room);
+    return { room, restored: true };
+  }
+
   /** Save scheduled rooms; instant rooms live only in memory. */
   async persist(room: Room) {
     if (room.scheduledAt === null) return;
     try {
       await this.opts.store.save(room.record());
     } catch (e) {
-      console.error("store save failed", e);
+      logError("store.save_failed", { room: room.id }, e);
     }
   }
 
@@ -75,9 +117,9 @@ export class RoomManager {
     try {
       const records = await this.opts.store.loadAll();
       for (const r of records) if (!this.rooms.has(r.id)) this.rooms.set(r.id, Room.fromRecord(r));
-      if (records.length) console.log(`restored ${records.length} scheduled ${records.length === 1 ? "party" : "parties"}`);
+      logInfo("store.hydrated", { scheduledParties: records.length });
     } catch (e) {
-      console.error("store load failed", e);
+      logError("store.load_failed", {}, e);
     }
   }
 
@@ -112,7 +154,7 @@ export class RoomManager {
       if (r.emptySince !== null && now - r.emptySince > this.opts.emptyTtlMs) {
         this.rooms.delete(id);
         gone.push(id);
-        if (r.scheduledAt !== null) this.opts.store.delete(id).catch((e) => console.error("store delete failed", e));
+        if (r.scheduledAt !== null) this.opts.store.delete(id).catch((e) => logError("store.delete_failed", { room: id }, e));
       }
     }
     return gone;

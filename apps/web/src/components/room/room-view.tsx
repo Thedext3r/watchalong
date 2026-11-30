@@ -6,7 +6,7 @@ import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LogoMark } from "@/components/site/logo";
 import { ThemeToggle } from "@/components/site/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useRoom } from "@/hooks/use-room";
 import { useVoice } from "@/hooks/use-voice";
 import { ApiError, api } from "@/lib/api";
-import { getSavedName } from "@/lib/identity";
+import { getSavedName, loadRoomMemory } from "@/lib/identity";
 import { randomName } from "@/lib/random-name";
 import { cn } from "@/lib/utils";
 import { startLabel } from "@/lib/calendar";
@@ -43,12 +43,20 @@ import { ShareDialog } from "./share-dialog";
 import { MediaPlayer } from "./media-player";
 import { ProviderTag, VideoThumb } from "./video-thumb";
 
+const noopSubscribe = () => () => {};
+
 type Preview = { kind: "loading" } | { kind: "ready"; room: RoomSummary } | { kind: "missing" } | { kind: "offline"; message: string };
 type Tab = "chat" | "queue" | "people";
 
 export function RoomView({ roomId }: { roomId: string }) {
   const router = useRouter();
   const room = useRoom(roomId);
+  // This device remembers the room, so it can be brought back even if the server lost it.
+  const canRestore = useSyncExternalStore(
+    noopSubscribe,
+    () => !!loadRoomMemory(roomId),
+    () => false,
+  );
   const { theme, setTheme } = useTheme();
   const [preview, setPreview] = useState<Preview>({ kind: "loading" });
   const [tab, setTabState] = useState<Tab>("chat");
@@ -128,7 +136,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   }
 
   if (!s || !room.self || room.status === "idle" || room.status === "joining" || room.status === "error") {
-    if (preview.kind === "missing") {
+    if (preview.kind === "missing" && !canRestore) {
       return (
         <Notice
           icon={<Ban className="size-7 text-label-secondary" />}
@@ -274,7 +282,9 @@ export function RoomView({ roomId }: { roomId: string }) {
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Stage */}
-        <main className="scrollbar-thin flex shrink-0 flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        {/* Narrow windows (phones, split screen) stack the player over the chat. Cap the
+            player side so the chat and its message box always stay on screen. */}
+        <main className="scrollbar-thin flex shrink-0 flex-col max-lg:max-h-[calc((100dvh-4.5rem)*0.6)] max-lg:overflow-y-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-5 p-3 sm:p-5 lg:p-6">
             <div className="relative">
               {lobby ? (
@@ -323,7 +333,7 @@ export function RoomView({ roomId }: { roomId: string }) {
         </main>
 
         {/* Sidebar */}
-        <aside className="flex min-h-[460px] flex-1 flex-col border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]">
+        <aside className="flex min-h-0 flex-1 flex-col max-lg:min-h-[calc((100dvh-4.5rem)*0.4)] max-lg:overflow-y-auto border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]">
           <div className="grid gap-2.5 px-3 pt-3 pb-2">
             <VoicePanel voice={voice} members={s.members} voiceMode={s.settings.voice} />
             {/* Desktop shows Up Next under the player, so the sidebar only needs two segments. */}
@@ -467,6 +477,13 @@ function JoinScreen({
                 </p>
               )}
             </>
+          ) : preview.kind === "missing" ? (
+            <>
+              <h1 className="text-display text-3xl">Pick up where you left off</h1>
+              <p className="mt-2 text-[15px] text-muted-foreground">
+                The server restarted and lost this room. Join to bring it back with the same video and queue.
+              </p>
+            </>
           ) : preview.kind === "offline" ? (
             <>
               <h1 className="text-display text-3xl">Connecting…</h1>
@@ -533,7 +550,7 @@ function JoinScreen({
             <p className={cn("min-h-5 text-sm text-destructive", !error && "invisible")} role="alert">
               {error}
             </p>
-            <Button type="submit" size="xl" disabled={!valid || busy || preview.kind !== "ready"} className="w-full">
+            <Button type="submit" size="xl" disabled={!valid || busy || (preview.kind !== "ready" && preview.kind !== "missing")} className="w-full">
               {busy ? "Joining…" : "Join"}
             </Button>
           </form>

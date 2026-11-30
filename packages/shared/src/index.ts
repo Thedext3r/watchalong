@@ -147,6 +147,11 @@ export interface RoomSettings {
   controls: ControlMode;
   voice: VoiceMode;
   schedule: Schedule | null;
+  /**
+   * One-way hash of the creator's secret client key. Members remember it so that if
+   * the room has to be restored after a server restart, the creator still gets host back.
+   */
+  owner?: string | null;
 }
 
 export interface RoomSnapshot {
@@ -176,7 +181,48 @@ export interface JoinPayload {
   roomId: string;
   name: string;
   password?: string;
+  /**
+   * Sent only after a failed rejoin: what this browser last saw of the room, so the
+   * room can come back under the same link when the server restarted (rooms live in memory).
+   */
+  restore?: RoomRestore;
+  /** Rejoining after a disconnect as the room's host (used to hand host back after a restore). */
+  wasHost?: boolean;
 }
+
+/** A video as remembered by a client; the server rebuilds and checks it. */
+export interface RestoreVideo {
+  provider?: Provider;
+  videoId: string;
+  title: string;
+  author: string;
+}
+
+export interface RoomRestore {
+  name: string;
+  visibility: Visibility;
+  hasPassword: boolean;
+  controls: ControlMode;
+  voice: VoiceMode;
+  /** The sender was the host, so they become the room's owner again. */
+  wasHost: boolean;
+  /** The sender's role before the restart; they hold host only until the creator is back. */
+  role: Role;
+  /** The room's `settings.owner`, so the creator reclaims host whoever restores first. */
+  owner: string | null;
+  scheduledAt: number | null;
+  startedAt: number | null;
+  scheduledVideo: RestoreVideo | null;
+  video: RestoreVideo | null;
+  live: boolean;
+  playing: boolean;
+  /** Seconds, as of when the request is sent. */
+  position: number;
+  queue: RestoreVideo[];
+}
+
+/** The join error when a room is gone (closed, or lost in a server restart). */
+export const ROOM_GONE = "This room doesn't exist or has closed.";
 
 export interface SettingsPayload {
   name?: string;

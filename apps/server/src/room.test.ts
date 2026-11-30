@@ -274,3 +274,52 @@ test("the same id on different platforms can both be queued", () => {
   assert.equal(r.playbackView().video?.provider, undefined, "YouTube stays provider-less for older clients");
   assert.equal(r.playbackView().live, undefined);
 });
+
+// ---------- restoring a room after a server restart ----------
+
+const HOST_KEY = "client-host-xxxxxxxx";
+const GUEST_KEY = "client-guest-xxxxxxx";
+
+test("a guest who restores first holds host until the creator returns, then is a viewer again", async () => {
+  const { keyHash } = await import("./util.js");
+  const before = new Room({ id: "rst001", name: "Party", visibility: "private", passwordHash: null, ownerKey: HOST_KEY });
+  const owner = before.settings().owner;
+  assert.equal(owner, keyHash(HOST_KEY));
+  assert.ok(owner && !owner.includes(HOST_KEY), "the owner fingerprint never reveals the key");
+
+  // New server: the guest restores it, knowing only the fingerprint.
+  const r = new Room({ id: "rst001", name: "Party", visibility: "private", passwordHash: null, ownerHash: owner });
+  const guest = r.join(GUEST_KEY, "Kk", "s1").member;
+  r.restoreState({ video: video("dQw4w9WgXcQ"), playing: true, position: 42, live: false, queue: [video("jNQXAC9IVRw")] }, guest, "viewer");
+  assert.equal(guest.role, "host", "someone must hold the remote meanwhile");
+  assert.equal(r.playbackView().video?.videoId, "dQw4w9WgXcQ");
+  assert.ok(Math.abs(expectedPosition(r.playbackView(), Date.now()) - 42) < 1);
+  assert.equal(r.queueView().length, 1);
+
+  const host = r.join(HOST_KEY, "Andre", "s2").member;
+  assert.equal(host.role, "host");
+  assert.equal(guest.role, "viewer");
+});
+
+test("in a restored room with no owner on record, the former host takes host back", () => {
+  const r = new Room({ id: "rst002", name: "Party", visibility: "public", passwordHash: null });
+  const guest = r.join(GUEST_KEY, "Kk", "s1").member;
+  r.restoreState({ video: null, playing: false, position: 0, live: false, queue: [] }, guest, "mod");
+  const host = r.join(HOST_KEY, "Andre", "s2").member;
+  assert.equal(host.role, "viewer");
+  assert.equal(r.returnHostAfterRestore(host), true);
+  assert.equal(host.role, "host");
+  assert.equal(guest.role, "mod", "the stand-in gets their old role back");
+  // Only once: nobody else can claim it afterwards.
+  const other = r.join("client-other-xxxxxxx", "Zed", "s3").member;
+  assert.equal(r.returnHostAfterRestore(other), false);
+});
+
+test("restore rebuilds videos server-side and rejects forged ones", async () => {
+  const { rebuildVideo } = await import("./restore.js");
+  const yt = rebuildVideo({ videoId: "dQw4w9WgXcQ", title: "Rick", author: "RA" });
+  assert.equal(yt?.thumbnail, "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+  assert.equal(rebuildVideo({ videoId: "bad id/../x", title: "x", author: "" }), null);
+  assert.equal(rebuildVideo({ provider: "twitch", videoId: "videos", title: "x", author: "" }), null, "reserved Twitch path");
+  assert.equal(rebuildVideo({ provider: "kick", videoId: "xqc", title: "xqc", author: "" })?.live, true);
+});

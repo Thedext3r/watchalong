@@ -1,5 +1,6 @@
 "use client";
 
+import { report } from "@/lib/report";
 import { expectedPosition, type PlaybackState } from "@watchalong/shared";
 import {
   LoaderCircle,
@@ -54,6 +55,9 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
+
+/** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
+const LAYOUT_W = 3840;
 
 /** YouTube's quality ids, shown the way people know them. */
 const QUALITY_LABEL: Record<string, string> = {
@@ -233,6 +237,7 @@ export function YouTubePlayer({
           onPlaybackQualityChange: (e) => setQuality(qualityLabel(e.data as unknown as string)),
           onError: (e) => {
             const code = e.data as number;
+            report("youtube.error", `YouTube error ${code}`, { detail: `video=${pbRef.current.video?.videoId}` });
             setError(
               code === 101 || code === 150
                 ? "The owner of this video doesn't allow it to be played on other sites."
@@ -261,9 +266,9 @@ export function YouTubePlayer({
 
   /**
    * YouTube picks the stream quality partly from how big the player is laid out, and
-   * embeds can't ask for a quality any other way. So lay the player out at least at
-   * 1080p size (720p on phones, bigger in a large full screen) and scale it down to
-   * fit: YouTube then streams that quality whenever the viewer's connection allows.
+   * embeds can't ask for a quality any other way. So the player is always laid out at
+   * 4K size and scaled down to fit: YouTube then streams the highest quality the video
+   * has (up to 2160p), dropping lower only when the connection can't keep up.
    */
   useLayoutEffect(() => {
     const box = containerRef.current;
@@ -272,12 +277,9 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      // Phones get a 720p-size layout so mobile data isn't spent on 1080p.
-      const base = w < 640 ? 1280 : 1920;
-      const layoutW = Math.max(base, Math.round(w * (window.devicePixelRatio || 1)));
-      inner.style.width = `${layoutW}px`;
-      inner.style.height = `${Math.round((layoutW * 9) / 16)}px`;
-      inner.style.transform = `scale(${w / layoutW})`;
+      inner.style.width = `${LAYOUT_W}px`;
+      inner.style.height = `${(LAYOUT_W * 9) / 16}px`;
+      inner.style.transform = `scale(${w / LAYOUT_W})`;
     };
     fit();
     const ro = new ResizeObserver(fit);

@@ -23,7 +23,7 @@ import {
   type VoiceMode,
 } from "@watchalong/shared";
 import type { RoomRecord } from "./store.js";
-import { pickColor, uid } from "./util.js";
+import { keyHash, pickColor, uid } from "./util.js";
 
 /** An error whose message is safe to show to the user. */
 export class RoomError extends Error {}
@@ -42,6 +42,8 @@ export interface RoomInit {
   passwordHash: string | null;
   /** Secret client key of the creator; they get host whenever they're in the room. */
   ownerKey?: string | null;
+  /** Creator fingerprint when the key itself is unknown (a room restored by someone else). */
+  ownerHash?: string | null;
   scheduledAt?: number | null;
   scheduledVideo?: VideoInfo | null;
   startedAt?: number | null;
@@ -54,6 +56,7 @@ export class Room {
   readonly id: string;
   readonly createdAt: number;
   readonly ownerKey: string | null;
+  readonly ownerHash: string | null;
   scheduledAt: number | null;
   scheduledVideo: VideoInfo | null;
   startedAt: number | null;
@@ -74,6 +77,8 @@ export class Room {
   private messages: ChatMessage[] = [];
   private typing = new Map<string, number>();
   private lastEndedLoadId = 0;
+  /** Whoever restored the room after a restart holds host until the creator returns, then gets this role back. */
+  private standIn: { id: string; role: Role } | null = null;
   private playback: PlaybackState = { video: null, playing: false, position: 0, updatedAt: Date.now(), loadId: 0 };
 
   constructor(init: RoomInit) {
@@ -82,6 +87,7 @@ export class Room {
     this.visibility = init.visibility;
     this.passwordHash = init.passwordHash;
     this.ownerKey = init.ownerKey ?? null;
+    this.ownerHash = this.ownerKey ? keyHash(this.ownerKey) : (init.ownerHash ?? null);
     this.scheduledAt = init.scheduledAt ?? null;
     this.scheduledVideo = init.scheduledVideo ?? null;
     this.startedAt = init.startedAt ?? null;
@@ -219,10 +225,27 @@ export class Room {
     return { member, isNew: true };
   }
 
+  /**
+   * A room restored by a non-host whose creator is unknown (no owner on record): the
+   * member who was host before the restart takes host back when they return.
+   */
+  returnHostAfterRestore(m: InternalMember): boolean {
+    if (!this.standIn || this.ownerHash || m.role === "host" || m.id === this.standIn.id) return false;
+    const standIn = this.members.get(this.standIn.id);
+    if (standIn?.role === "host") standIn.role = this.standIn.role;
+    m.role = "host";
+    this.standIn = null;
+    this.syncVoicePermissions();
+    return true;
+  }
+
   /** The room's creator always gets host back when they (re)join; a stand-in host becomes a moderator. */
   private reclaimHostIfOwner(m: InternalMember) {
-    if (!this.ownerKey || m.clientKey !== this.ownerKey || m.role === "host") return;
-    for (const other of this.members.values()) if (other.role === "host") other.role = "mod";
+    if (!this.ownerHash || m.role === "host" || keyHash(m.clientKey) !== this.ownerHash) return;
+    for (const other of this.members.values()) {
+      if (other.role === "host") other.role = this.standIn?.id === other.id ? this.standIn.role : "mod";
+    }
+    this.standIn = null;
     m.role = "host";
     this.syncVoicePermissions();
   }
@@ -376,6 +399,32 @@ export class Room {
     this.requireControl(actorId);
     if (this.upcoming) throw new RoomError("The party hasn't started yet. Add videos to Up Next for now.");
     this.setVideo(video);
+  }
+
+  /**
+   * Put back what a returning client remembered after a server restart: the video at
+   * its position and the queue. Only called on a freshly created room.
+   */
+  restoreState(
+    s: { video: VideoInfo | null; playing: boolean; position: number; live: boolean; queue: VideoInfo[] },
+    addedBy: { id: string; name: string; role: Role },
+    previousRole: Role,
+  ) {
+    if (addedBy.role === "host" && previousRole !== "host") this.standIn = { id: addedBy.id, role: previousRole };
+    if (s.video) {
+      this.playback = {
+        video: toVideoInfo(s.video),
+        playing: s.playing,
+        position: this.clampPos(s.position),
+        updatedAt: Date.now(),
+        loadId: this.playback.loadId + 1,
+        ...(s.live || s.video.live ? { live: true } : {}),
+      };
+    }
+    for (const v of s.queue.slice(0, LIMITS.queueMax)) {
+      if (this.queue.some((q) => sameVideo(q, v))) continue;
+      this.queue.push({ ...toVideoInfo(v), qid: uid(6), addedBy: addedBy.id, addedByName: addedBy.name, addedAt: Date.now(), votes: [] });
+    }
   }
 
   private setVideo(video: VideoInfo | null) {
@@ -660,6 +709,7 @@ export class Room {
       controls: this.controls,
       voice: this.voice,
       schedule: this.schedule(),
+      owner: this.ownerHash,
     };
   }
 

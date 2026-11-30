@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@watchalong/shared";
 
@@ -65,6 +65,13 @@ export class RateLimiter {
     return true;
   }
 
+  /** True if `take` would succeed right now (doesn't use a token). */
+  canTake(key: string): boolean {
+    const b = this.buckets.get(key);
+    if (!b) return true;
+    return Math.min(this.capacity, b.tokens + ((Date.now() - b.at) / 1000) * this.refillPerSec) >= 1;
+  }
+
   forget(key: string) {
     this.buckets.delete(key);
   }
@@ -74,4 +81,9 @@ export class RateLimiter {
     const cutoff = Date.now() - maxIdleMs;
     for (const [k, b] of this.buckets) if (b.at < cutoff) this.buckets.delete(k);
   }
+}
+
+/** Public, one-way fingerprint of a secret client key (identifies a room's creator). */
+export function keyHash(clientKey: string): string {
+  return createHash("sha256").update(`syncd-owner:${clientKey}`).digest("hex").slice(0, 32);
 }
