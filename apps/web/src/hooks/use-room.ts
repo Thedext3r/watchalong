@@ -5,7 +5,6 @@ import {
   type ChatMessage,
   type ClientToServerEvents,
   type Member,
-  type PlaybackRate,
   type PlaybackState,
   type QueueItem,
   ROOM_GONE,
@@ -119,7 +118,6 @@ export function useRoom(roomId: string) {
       live: !!p.live,
       playing: p.playing,
       position: expectedPosition(p, Date.now() + offsetRef.current),
-      rate: p.rate,
       queue: s.queue.map(vid),
     };
   }, []);
@@ -252,6 +250,9 @@ export function useRoom(roomId: string) {
     const socket: TypedSocket = io(SERVER_URL, {
       auth: { clientKey: getClientKey() },
       transports: ["websocket", "polling"],
+      // Some networks (offices, schools, some mobile carriers) block WebSockets.
+      // Without this, those people could never connect; with it, they fall back to polling.
+      tryAllTransports: true,
       reconnectionDelayMax: 5000,
     });
     socketRef.current = socket;
@@ -264,9 +265,14 @@ export function useRoom(roomId: string) {
         report("disconnected", pendingDisconnectRef.current.split(" after")[0], { detail: pendingDisconnectRef.current });
         pendingDisconnectRef.current = null;
       }
-      await syncClock(socket);
-      // Transparent rejoin after a network blip or server restart.
-      if (credsRef.current) await rejoin(socket);
+      if (credsRef.current) {
+        // Transparent rejoin after a network blip or server restart: get back into the
+        // room first (the last clock estimate is still good), then refresh the clock.
+        await rejoin(socket);
+        void syncClock(socket);
+      } else {
+        await syncClock(socket);
+      }
     });
     socket.on("disconnect", (reason) => {
       setConnected(false);
@@ -360,6 +366,12 @@ export function useRoom(roomId: string) {
       else if (hiddenAt && Date.now() - hiddenAt > 5000) void checkConnection(`${Math.round((Date.now() - hiddenAt) / 1000)}s in the background`);
     };
     const onOnline = () => void checkConnection("the network came back");
+    // Closing the tab or leaving the site: leave right away, so the seat isn't held for
+    // the 2-minute grace meant for phones that only went to sleep.
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (!e.persisted && credsRef.current) socket.emit("room:leave");
+    };
+    window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onOnline);
 
@@ -367,6 +379,7 @@ export function useRoom(roomId: string) {
       clearInterval(resync);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
       if (credsRef.current) socket.emit("room:leave");
       socket.removeAllListeners();
       socket.disconnect();
@@ -456,7 +469,6 @@ export function useRoom(roomId: string) {
       play: (position: number) => s()?.emit("player:play", { position }),
       pause: (position: number) => s()?.emit("player:pause", { position }),
       seek: (position: number) => s()?.emit("player:seek", { position }),
-      setRate: (rate: PlaybackRate, position: number) => s()?.emit("player:rate", { rate, position }),
       ended: (loadId: number) => s()?.emit("player:ended", { loadId }),
       live: (loadId: number) => s()?.emit("player:live", { loadId }),
       skip: () => s()?.emit("queue:skip"),

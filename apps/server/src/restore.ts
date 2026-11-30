@@ -25,7 +25,6 @@ export const restoreSchema = z.object({
   live: z.boolean(),
   playing: z.boolean(),
   position: z.number().finite(),
-  rate: z.union([z.literal(1), z.literal(1.25), z.literal(1.5), z.literal(2)]).optional(),
   queue: z.array(video).max(LIMITS.queueMax),
 });
 

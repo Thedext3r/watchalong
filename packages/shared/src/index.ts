@@ -66,11 +66,6 @@ export interface VideoInfo {
   live?: boolean;
 }
 
-/** Speeds the room can watch at. Everyone watches at the same speed, so sync holds. */
-export const PLAYBACK_RATES = [1, 1.25, 1.5, 2] as const;
-export type PlaybackRate = (typeof PLAYBACK_RATES)[number];
-export const isPlaybackRate = (n: unknown): n is PlaybackRate => PLAYBACK_RATES.includes(n as PlaybackRate);
-
 export const PROVIDER_NAME: Record<Provider, string> = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
 
 export const providerOf = (v: Pick<VideoInfo, "provider">): Provider => v.provider ?? "youtube";
@@ -108,8 +103,6 @@ export interface PlaybackState {
    * play at the live edge instead of a shared position.
    */
   live?: boolean;
-  /** Playback speed for the whole room (missing means 1). Ignored for live streams. */
-  rate?: PlaybackRate;
 }
 
 export type ChatKind = "chat" | "me" | "system";
@@ -225,7 +218,6 @@ export interface RoomRestore {
   playing: boolean;
   /** Seconds, as of when the request is sent. */
   position: number;
-  rate?: PlaybackRate;
   queue: RestoreVideo[];
 }
 
@@ -258,8 +250,6 @@ export interface ClientToServerEvents {
   "player:play": (p: { position: number }) => void;
   "player:pause": (p: { position: number }) => void;
   "player:seek": (p: { position: number }) => void;
-  /** Change the speed for everyone; `position` is the sender's position right now. */
-  "player:rate": (p: { rate: PlaybackRate; position: number }) => void;
   "player:ended": (p: { loadId: number }) => void;
   "player:live": (p: { loadId: number }) => void;
   "queue:add": (p: { url: string }, ack: Ack) => void;
@@ -379,7 +369,7 @@ export function parseMediaUrl(input: string): MediaRef | null {
 /** Expected playback position (seconds) at a given server time. */
 export function expectedPosition(p: PlaybackState, serverNow: number): number {
   if (!p.playing) return p.position;
-  return p.position + (Math.max(0, serverNow - p.updatedAt) / 1000) * (p.live ? 1 : (p.rate ?? 1));
+  return p.position + Math.max(0, serverNow - p.updatedAt) / 1000;
 }
 
 export function canControl(role: Role, mode: ControlMode): boolean {

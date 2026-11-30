@@ -323,20 +323,3 @@ test("restore rebuilds videos server-side and rejects forged ones", async () => 
   assert.equal(rebuildVideo({ provider: "twitch", videoId: "videos", title: "x", author: "" }), null, "reserved Twitch path");
   assert.equal(rebuildVideo({ provider: "kick", videoId: "xqc", title: "xqc", author: "" })?.live, true);
 });
-
-test("room speed: everyone's clock runs at the room's rate, and only controllers change it", () => {
-  const r = mk();
-  const host = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
-  const viewer = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
-  r.load(host.id, video("dQw4w9WgXcQ"));
-  assert.throws(() => r.setRate(viewer.id, 2, 10), RoomError);
-  assert.equal(r.setRate(host.id, 2, 10), true);
-  assert.equal(r.setRate(host.id, 2, 10), false, "same speed is a no-op");
-  const pb = r.playbackView();
-  assert.equal(pb.rate, 2);
-  assert.ok(Math.abs(expectedPosition(pb, pb.updatedAt + 5000) - 20) < 0.01, "5s at 2x moves 10s");
-  r.load(host.id, video("jNQXAC9IVRw"));
-  assert.equal(r.playbackView().rate, 2, "speed carries to the next video");
-  assert.equal(r.setRate(host.id, 1, 0), true);
-  assert.equal(r.playbackView().rate, undefined);
-});

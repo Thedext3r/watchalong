@@ -55,7 +55,6 @@ const TEXT: Record<string, (f: F) => string> = {
   "member.offline": (f) => `Someone in room ${s(f.room)} went offline. Their seat is kept for ${duration(Number(f.graceMs) / 1000)}`,
   "member.removed": (f) => `Someone ${f.reason === "kicked" ? "was removed from" : "left"} room ${s(f.room)} (${s(f.online)} online)`,
   "player.load": (f) => `Room ${s(f.room)} started a video (${s(f.video)})`,
-  "player.rate": (f) => `Room ${s(f.room)} switched to ${s(f.rate)}x speed`,
   "admin.bad_password": () => "Wrong admin password entered",
   "admin.locked_out": () => "Admin login blocked after too many wrong passwords",
   "store.hydrated": (f) => (Number(f.scheduledParties) ? `Loaded ${s(f.scheduledParties)} scheduled parties from storage` : "No saved scheduled parties to load"),

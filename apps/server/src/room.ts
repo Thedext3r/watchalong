@@ -11,7 +11,6 @@ import {
   type ChatMessage,
   type ControlMode,
   type Member,
-  type PlaybackRate,
   type PlaybackState,
   type QueueItem,
   type Role,
@@ -154,14 +153,7 @@ export class Room {
       updatedAt: at,
       loadId: this.playback.loadId + 1,
       ...(v.live ? { live: true } : {}),
-      ...this.rateField(),
     };
-  }
-
-  /** The room's speed carries over from video to video. */
-  private rateField(): { rate?: PlaybackRate } {
-    const r = this.playback.rate;
-    return r && r !== 1 ? { rate: r } : {};
   }
 
   // ---------- membership ----------
@@ -414,7 +406,7 @@ export class Room {
    * its position and the queue. Only called on a freshly created room.
    */
   restoreState(
-    s: { video: VideoInfo | null; playing: boolean; position: number; live: boolean; rate?: PlaybackRate; queue: VideoInfo[] },
+    s: { video: VideoInfo | null; playing: boolean; position: number; live: boolean; queue: VideoInfo[] },
     addedBy: { id: string; name: string; role: Role },
     previousRole: Role,
   ) {
@@ -427,7 +419,6 @@ export class Room {
         updatedAt: Date.now(),
         loadId: this.playback.loadId + 1,
         ...(s.live || s.video.live ? { live: true } : {}),
-        ...(s.rate && s.rate !== 1 ? { rate: s.rate } : {}),
       };
     }
     for (const v of s.queue.slice(0, LIMITS.queueMax)) {
@@ -445,7 +436,6 @@ export class Room {
       loadId: this.playback.loadId + 1,
       // Twitch and Kick channels are live from the start.
       ...(video?.live ? { live: true } : {}),
-      ...this.rateField(),
     };
   }
 
@@ -465,21 +455,6 @@ export class Room {
     this.requireControl(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, position: this.clampPos(position), updatedAt: Date.now() };
-  }
-
-  /** Change the speed for everyone, restarting the clock from the sender's position. Returns false if unchanged. */
-  setRate(actorId: string, rate: PlaybackRate, position: number): boolean {
-    this.requireControl(actorId);
-    if (this.playback.live) throw new RoomError("Live streams always play at normal speed.");
-    if ((this.playback.rate ?? 1) === rate) return false;
-    const { rate: _old, ...rest } = this.playback;
-    this.playback = {
-      ...rest,
-      position: this.playback.video ? this.clampPos(position) : this.playback.position,
-      updatedAt: Date.now(),
-      ...(rate !== 1 ? { rate } : {}),
-    };
-    return true;
   }
 
   /**
