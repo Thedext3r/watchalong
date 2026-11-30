@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Dices, Hand, Ellipsis, Headphones, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Hand, Ellipsis, Headphones, LogOut, Maximize, MessageSquare, MessageSquareOff, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -39,6 +39,7 @@ import { UpNext } from "./queue-panel";
 import { VoicePanel } from "./voice-panel";
 import { ReactionsOverlay } from "./reactions-overlay";
 import { SettingsDialog } from "./settings-dialog";
+import { useWatchMode } from "./use-watch-mode";
 import { ShareDialog } from "./share-dialog";
 import { MediaPlayer } from "./media-player";
 import { ProviderTag, VideoThumb } from "./video-thumb";
@@ -51,6 +52,10 @@ type Tab = "chat" | "queue" | "people";
 export function RoomView({ roomId }: { roomId: string }) {
   const router = useRouter();
   const room = useRoom(roomId);
+  // Full screen with the chat beside the video (or below it in portrait).
+  const { stageRef: watchStageRef, active: watchActive, toggle: watchToggle, exit: watchExit } = useWatchMode();
+  const [watchChat, setWatchChat] = useState(true);
+  const [watchSeen, setWatchSeen] = useState(0);
   // This device remembers the room, so it can be brought back even if the server lost it.
   const canRestore = useSyncExternalStore(
     noopSubscribe,
@@ -173,6 +178,27 @@ export function RoomView({ roomId }: { roomId: string }) {
   };
 
   const inVoiceCount = s.members.filter((m) => m.inVoice).length;
+  // One chat element, shown in the sidebar or, in watch mode, next to the video.
+  const chatPanel = (
+    <ChatPanel
+      messages={s.messages}
+      members={s.members}
+      typing={s.typing}
+      selfId={s.selfId}
+      selfName={self.name}
+      canControl={canControl}
+      canModerate={canModerateChat(self)}
+      chatMuted={self.chatMuted}
+      onSend={actions.sendChat}
+      onDelete={actions.deleteMessage}
+      onTapback={actions.tapback}
+      onTyping={actions.setTyping}
+      onReact={actions.react}
+      onPlay={actions.load}
+      onQueue={actions.enqueue}
+      onSkip={actions.skip}
+    />
+  );
   const upNext = (layout: "shelf" | "list") => (
     <UpNext
       layout={layout}
@@ -263,7 +289,12 @@ export function RoomView({ roomId }: { roomId: string }) {
                   <SkipForward /> {s.queue.length ? "Play Next Video" : "Stop Video"}
                 </DropdownMenuItem>
               )}
-              {(self.role === "host" || (canControl && s.playback.video)) && <DropdownMenuSeparator />}
+              {s.playback.video && (
+                <DropdownMenuItem onSelect={watchToggle}>
+                  <Maximize /> Full Screen with Chat
+                </DropdownMenuItem>
+              )}
+              {(self.role === "host" || !!s.playback.video) && <DropdownMenuSeparator />}
               <DropdownMenuLabel className="text-xs text-label-secondary">Appearance</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
                 <DropdownMenuRadioItem value="light">
@@ -291,8 +322,16 @@ export function RoomView({ roomId }: { roomId: string }) {
             player side so the chat and its message box always stay on screen. */}
         <main className="scrollbar-thin flex shrink-0 flex-col max-lg:max-h-[calc((100dvh-3.5rem)*0.6)] max-lg:overflow-y-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-2 sm:gap-5 sm:p-5 lg:p-6">
+            {/* Watch mode: this stage fills the screen with the video and the chat together. */}
+            <div ref={watchStageRef} className={cn(watchActive && "fixed inset-0 z-50 flex bg-black portrait:flex-col")}>
+            <div className={cn(watchActive && "relative grid min-h-0 min-w-0 flex-1 place-items-center [container-type:size]")}>
             {/* Phones: the video runs edge to edge, like the YouTube app. */}
-            <div className="relative max-sm:*:first:rounded-none max-sm:*:first:shadow-none">
+            <div
+              className={cn(
+                "relative max-sm:*:first:rounded-none max-sm:*:first:shadow-none",
+                watchActive && "w-[min(100cqw,calc(100cqh*16/9))] *:first:rounded-none *:first:shadow-none",
+              )}
+            >
               {lobby ? (
                 <Lobby
                   schedule={s.settings.schedule!}
@@ -317,9 +356,47 @@ export function RoomView({ roomId }: { roomId: string }) {
               onLive={actions.live}
                 onSkip={actions.skip}
                 hasQueue={s.queue.length > 0}
+                fullscreen={watchActive}
+                onToggleFullscreen={watchToggle}
               />
               )}
               <ReactionsOverlay reactions={room.reactions} />
+            </div>
+            {watchActive && (
+              <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (watchChat) setWatchSeen(chatCount);
+                    setWatchChat((v) => !v);
+                  }}
+                  aria-label={watchChat ? "Hide chat" : "Show chat"}
+                  className="glass-dark relative grid size-10 place-items-center rounded-full text-white"
+                >
+                  {watchChat ? <MessageSquareOff className="size-[18px]" /> : <MessageSquare className="size-[18px]" />}
+                  {!watchChat && chatCount > watchSeen && (
+                    <span className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] leading-5 font-semibold text-primary-foreground">
+                      {Math.min(99, chatCount - watchSeen)}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={watchExit}
+                  aria-label="Exit full screen"
+                  className="glass-dark grid size-10 place-items-center rounded-full text-white"
+                >
+                  <X className="size-[18px]" />
+                </button>
+              </div>
+            )}
+            </div>
+            {watchActive && watchChat && (
+              // Always dark next to the video, like YouTube in full screen (`dark` re-scopes the theme tokens).
+              <div className="dark flex min-h-0 flex-col bg-background text-foreground portrait:h-[45dvh] portrait:border-t portrait:border-white/10 landscape:w-[min(360px,42vw)] landscape:border-l landscape:border-white/10">
+                {chatPanel}
+              </div>
+            )}
             </div>
 
             <div className="grid gap-4 max-lg:gap-0">
@@ -396,24 +473,7 @@ export function RoomView({ roomId }: { roomId: string }) {
           </div>
 
           <div className={cn("flex min-h-0 flex-1 flex-col", tab !== "chat" && tab !== "queue" && "hidden", tab === "queue" && "lg:flex", tab === "queue" && "max-lg:hidden")}>
-            <ChatPanel
-              messages={s.messages}
-              members={s.members}
-              typing={s.typing}
-              selfId={s.selfId}
-              selfName={self.name}
-              canControl={canControl}
-              canModerate={canModerateChat(self)}
-              chatMuted={self.chatMuted}
-              onSend={actions.sendChat}
-              onDelete={actions.deleteMessage}
-              onTapback={actions.tapback}
-              onTyping={actions.setTyping}
-              onReact={actions.react}
-              onPlay={actions.load}
-              onQueue={actions.enqueue}
-              onSkip={actions.skip}
-            />
+            {!watchActive && chatPanel}
           </div>
           {tab === "queue" && (
             <div className="flex min-h-0 flex-1 flex-col lg:hidden">

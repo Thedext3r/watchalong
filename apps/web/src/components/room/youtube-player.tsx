@@ -137,6 +137,12 @@ export interface PlayerProps {
   onLive: (loadId: number) => void;
   onSkip: () => void;
   hasQueue: boolean;
+  /**
+   * Room watch mode (video and chat together). When given, the player's full screen
+   * button toggles it instead of making only the player full screen.
+   */
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export function YouTubePlayer({
@@ -153,6 +159,8 @@ export function YouTubePlayer({
   onLive,
   onSkip,
   hasQueue,
+  fullscreen: roomFullscreen,
+  onToggleFullscreen,
 }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
@@ -206,6 +214,7 @@ export function YouTubePlayer({
   });
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const fs = onToggleFullscreen ? !!roomFullscreen : fullscreen;
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLiveRef = useRef(false);
@@ -326,7 +335,7 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      const L = layoutWidth(w, fullscreen);
+      const L = layoutWidth(w, fs);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
@@ -335,7 +344,7 @@ export function YouTubePlayer({
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [fullscreen]);
+  }, [fs]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -562,7 +571,7 @@ export function YouTubePlayer({
       onMouseLeave={() => playback.playing && setControlsVisible(false)}
       className={cn(
         "group/player relative aspect-video w-full overflow-hidden bg-black outline-none focus-visible:ring-4 focus-visible:ring-ring/40",
-        fullscreen ? "rounded-none" : "rounded-2xl shadow-apple-lg",
+        fs ? "rounded-none" : "rounded-2xl shadow-apple-lg",
         !showControls && "cursor-none",
       )}
     >
@@ -827,11 +836,11 @@ export function YouTubePlayer({
                 )}
                 <button
                   type="button"
-                  onClick={toggleFullscreen}
-                  aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+                  onClick={onToggleFullscreen ?? toggleFullscreen}
+                  aria-label={fs ? "Exit full screen" : "Full screen"}
                   className={cn(glassBtn, "size-8")}
                 >
-                  {fullscreen ? <Minimize className="size-[18px]" /> : <Maximize className="size-[18px]" />}
+                  {fs ? <Minimize className="size-[18px]" /> : <Maximize className="size-[18px]" />}
                 </button>
               </div>
             </div>
