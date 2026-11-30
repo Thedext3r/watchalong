@@ -4,9 +4,10 @@ import { cn } from "@/lib/utils";
 const BRAND: Record<Exclude<Provider, "youtube">, { bg: string; fg: string }> = {
   twitch: { bg: "bg-[linear-gradient(135deg,#9146ff,#5c16c5)]", fg: "text-white" },
   kick: { bg: "bg-[radial-gradient(circle_at_30%_20%,#1f2a1a,#0b0e0a_70%)]", fg: "text-[#53fc18]" },
+  gdrive: { bg: "bg-[linear-gradient(135deg,#1a73e8,#0f9d58)]", fg: "text-white" },
 };
 
-/** Small "Twitch" / "Kick" tag for non-YouTube videos. */
+/** Small "Twitch" / "Kick" / "Drive" tag for non-YouTube videos. */
 export function ProviderTag({ video, className }: { video: VideoInfo; className?: string }) {
   const p = providerOf(video);
   if (p === "youtube") return null;
@@ -14,12 +15,16 @@ export function ProviderTag({ video, className }: { video: VideoInfo; className?
     <span
       className={cn(
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide",
-        p === "twitch" ? "bg-[#9146ff] text-white" : "bg-[#53fc18] text-black",
+        p === "twitch"
+          ? "bg-[#9146ff] text-white"
+          : p === "gdrive"
+            ? "bg-[#1a73e8] text-white"
+            : "bg-[#53fc18] text-black",
         className,
       )}
     >
       {PROVIDER_NAME[p]}
-      <span className="opacity-70">BETA</span>
+      {p !== "gdrive" && <span className="opacity-70">BETA</span>}
     </span>
   );
 }

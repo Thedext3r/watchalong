@@ -3,7 +3,7 @@ import { z } from "zod";
 import { cleanText } from "./util.js";
 
 const video = z.object({
-  provider: z.enum(["youtube", "twitch", "kick"]).optional(),
+  provider: z.enum(["youtube", "twitch", "kick", "gdrive"]).optional(),
   videoId: z.string().min(1).max(64),
   title: z.string().max(300),
   author: z.string().max(200),
@@ -32,6 +32,7 @@ const LINK: Record<string, (id: string) => string> = {
   youtube: (id) => `https://youtu.be/${id}`,
   twitch: (id) => `https://twitch.tv/${id}`,
   kick: (id) => `https://kick.com/${id}`,
+  gdrive: (id) => `https://drive.google.com/file/d/${id}/view`,
 };
 
 /**
@@ -45,6 +46,15 @@ export function rebuildVideo(v: RestoreVideo): VideoInfo | null {
   const title = cleanText(v.title, 200) || v.videoId;
   const author = cleanText(v.author, 100);
   if (provider === "youtube") return { videoId: ref.id, title, author, thumbnail: `https://i.ytimg.com/vi/${ref.id}/hqdefault.jpg` };
+  if (provider === "gdrive") {
+    return {
+      provider,
+      videoId: ref.id,
+      title,
+      author: author || "Google Drive",
+      thumbnail: `https://drive.google.com/thumbnail?id=${ref.id}&sz=w640`,
+    };
+  }
   if (provider === "twitch") {
     return {
       provider,

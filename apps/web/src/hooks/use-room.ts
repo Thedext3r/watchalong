@@ -7,6 +7,7 @@ import {
   type Member,
   type PlaybackRate,
   type PlaybackState,
+  type Provider,
   type QueueItem,
   ROOM_GONE,
   type RoomRestore,
@@ -96,7 +97,7 @@ export function useRoom(roomId: string) {
   const buildRestore = useCallback((): RoomRestore | null => {
     const s = stateRef.current;
     if (!s) return null;
-    const vid = (v: { provider?: "youtube" | "twitch" | "kick"; videoId: string; title: string; author: string }) => ({
+    const vid = (v: { provider?: Provider; videoId: string; title: string; author: string }) => ({
       provider: v.provider,
       videoId: v.videoId,
       title: v.title,

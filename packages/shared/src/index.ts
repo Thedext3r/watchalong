@@ -51,8 +51,8 @@ export interface Member {
   handRaised: boolean;
 }
 
-/** Where a video comes from. Missing means YouTube (rooms saved before Twitch/Kick). */
-export type Provider = "youtube" | "twitch" | "kick";
+/** Where a video comes from. Missing means YouTube (rooms saved before Twitch/Kick/Drive). */
+export type Provider = "youtube" | "twitch" | "kick" | "gdrive";
 
 export interface VideoInfo {
   provider?: Provider;
@@ -66,7 +66,7 @@ export interface VideoInfo {
   live?: boolean;
 }
 
-export const PROVIDER_NAME: Record<Provider, string> = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
+export const PROVIDER_NAME: Record<Provider, string> = { youtube: "YouTube", twitch: "Twitch", kick: "Kick", gdrive: "Drive" };
 
 export const providerOf = (v: Pick<VideoInfo, "provider">): Provider => v.provider ?? "youtube";
 
@@ -346,13 +346,34 @@ const KICK_RESERVED = new Set([
   "settings", "login", "signup", "terms-of-service", "privacy-policy", "community-guidelines", "dmca-policy",
 ]);
 
+/** Extract a Google Drive file id from a share, view, or download URL. */
+export function parseDriveId(input: string): string | null {
+  const s = (input || "").trim();
+  if (!s) return null;
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (host !== "drive.google.com" && host !== "docs.google.com") return null;
+  const fileMatch = u.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{15,64})/);
+  if (fileMatch) return fileMatch[1];
+  const qId = u.searchParams.get("id");
+  if (qId && /^[a-zA-Z0-9_-]{15,64}$/.test(qId)) return qId;
+  return null;
+}
+
 /**
- * Parse a YouTube, Twitch or Kick link. Twitch and Kick are live channels only:
- * a watch party on those platforms is about watching the stream as it happens.
+ * Parse a YouTube, Twitch, Kick, or Google Drive link. Twitch and Kick are live
+ * channels only: a watch party on those platforms is about watching the stream as it happens.
  */
 export function parseMediaUrl(input: string): MediaRef | null {
   const yt = parseYouTubeId(input);
   if (yt) return { provider: "youtube", id: yt };
+  const gd = parseDriveId(input);
+  if (gd) return { provider: "gdrive", id: gd };
   const s = (input || "").trim();
   let u: URL;
   try {
