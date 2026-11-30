@@ -301,9 +301,11 @@ export function RoomView({ roomId }: { roomId: string }) {
                 playback={s.playback}
                 serverNow={room.serverNow}
                 canControl={canControl}
+                isHost={self.role === "host"}
                 onPlay={actions.play}
                 onPause={actions.pause}
                 onSeek={actions.seek}
+                onRate={actions.setRate}
                 onEnded={actions.ended}
               onLive={actions.live}
                 onSkip={actions.skip}

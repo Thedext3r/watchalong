@@ -80,6 +80,7 @@ const schemas = {
     ]),
   }),
   position: z.object({ position: z.number().finite() }),
+  rate: z.object({ rate: z.union([z.literal(1), z.literal(1.5), z.literal(2)]) }),
   url: z.object({ url: z.string().min(1).max(500) }),
   qid: z.object({ qid: z.string().max(32) }),
   loadId: z.object({ loadId: z.number().int() }),
@@ -378,6 +379,14 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         emitPlayback(room);
       });
     }
+
+    on("player:rate", (raw: unknown) => {
+      rate(limits.player);
+      const { rate: nextRate } = schemas.rate.parse(raw);
+      const { room, memberId } = ctx();
+      room.setRate(memberId, nextRate);
+      emitPlayback(room);
+    });
 
     on("player:ended", (raw: unknown) => {
       const { loadId } = schemas.loadId.parse(raw);
