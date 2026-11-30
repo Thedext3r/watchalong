@@ -50,7 +50,7 @@ export function AddVideoForm({
       <input
         value={url}
         onChange={(e) => setUrl(e.target.value)}
-        placeholder={disabled ? "Only the host can add videos" : "Paste a YouTube link or a Twitch or Kick channel"}
+        placeholder={disabled ? "Only the host can add videos" : "Paste a YouTube, Twitch or Kick link"}
         disabled={disabled}
         aria-label="Video link"
         aria-invalid={invalid}
@@ -58,7 +58,14 @@ export function AddVideoForm({
         className="h-9 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-label-secondary"
       />
       <Button type="submit" variant="secondary" size="sm" disabled={disabled || !valid || !!busy} className="bg-card dark:bg-fill-strong">
-        {busy === "queue" ? "Adding…" : "Add to Up Next"}
+        {busy === "queue" ? (
+          "Adding…"
+        ) : (
+          <>
+            <span className="sm:hidden">Add</span>
+            <span className="max-sm:hidden">Add to Up Next</span>
+          </>
+        )}
       </Button>
       {!queueOnly && (
         <Button type="button" size="sm" disabled={disabled || !valid || !!busy} onClick={() => run("play")}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Dices, Hand, Ellipsis, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Hand, Ellipsis, Headphones, LogOut, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -168,6 +168,7 @@ export function RoomView({ roomId }: { roomId: string }) {
     router.push("/");
   };
 
+  const inVoiceCount = s.members.filter((m) => m.inVoice).length;
   const upNext = (layout: "shelf" | "list") => (
     <UpNext
       layout={layout}
@@ -284,9 +285,10 @@ export function RoomView({ roomId }: { roomId: string }) {
         {/* Stage */}
         {/* Narrow windows (phones, split screen) stack the player over the chat. Cap the
             player side so the chat and its message box always stay on screen. */}
-        <main className="scrollbar-thin flex shrink-0 flex-col max-lg:max-h-[calc((100dvh-4.5rem)*0.6)] max-lg:overflow-y-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-5 p-3 sm:p-5 lg:p-6">
-            <div className="relative">
+        <main className="scrollbar-thin flex shrink-0 flex-col max-lg:max-h-[calc((100dvh-3.5rem)*0.6)] max-lg:overflow-y-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-2 sm:gap-5 sm:p-5 lg:p-6">
+            {/* Phones: the video runs edge to edge, like the YouTube app. */}
+            <div className="relative max-sm:*:first:rounded-none max-sm:*:first:shadow-none">
               {lobby ? (
                 <Lobby
                   schedule={s.settings.schedule!}
@@ -316,19 +318,25 @@ export function RoomView({ roomId }: { roomId: string }) {
               <ReactionsOverlay reactions={room.reactions} />
             </div>
 
-            <div className="grid gap-4">
+            <div className="grid gap-4 max-lg:gap-0">
               {s.playback.video && (
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase">
+                <div className="min-w-0 max-sm:px-3">
+                  <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase max-lg:hidden">
                     Now Playing <ProviderTag video={s.playback.video} />
                   </p>
-                  <h2 className="text-display mt-1 line-clamp-2 text-xl sm:text-2xl" title={s.playback.video.title}>
+                  {/* Phones and narrow windows: one line, so the chat gets the room. */}
+                  <h2
+                    className="text-display mt-1 line-clamp-2 text-xl sm:text-2xl max-lg:mt-0 max-lg:line-clamp-1 max-lg:text-[15px] max-lg:font-semibold max-lg:tracking-normal"
+                    title={s.playback.video.title}
+                  >
                     {s.playback.video.title}
                   </h2>
-                  {s.playback.video.author && <p className="mt-0.5 text-[15px] text-muted-foreground">{s.playback.video.author}</p>}
+                  {s.playback.video.author && <p className="mt-0.5 text-[15px] text-muted-foreground max-lg:hidden">{s.playback.video.author}</p>}
                 </div>
               )}
-              <AddVideoForm onPlayNow={actions.load} onQueue={actions.enqueue} disabled={!canControl} queueOnly={lobby} />
+              <div className="hidden lg:block">
+                <AddVideoForm onPlayNow={actions.load} onQueue={actions.enqueue} disabled={!canControl} queueOnly={lobby} />
+              </div>
             </div>
 
             <div className="hidden lg:block">{upNext("shelf")}</div>
@@ -336,9 +344,11 @@ export function RoomView({ roomId }: { roomId: string }) {
         </main>
 
         {/* Sidebar */}
-        <aside className="flex min-h-0 flex-1 flex-col max-lg:min-h-[calc((100dvh-4.5rem)*0.4)] max-lg:overflow-y-auto border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]">
-          <div className="grid gap-2.5 px-3 pt-3 pb-2">
-            <VoicePanel voice={voice} members={s.members} voiceMode={s.settings.voice} />
+        <aside className="flex min-h-0 flex-1 flex-col max-lg:min-h-[calc((100dvh-3.5rem)*0.4)] max-lg:overflow-y-auto border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]">
+          <div className="grid gap-2.5 px-3 pt-3 pb-2 max-lg:gap-2 max-lg:pt-2">
+            <div className={cn(!voice.joined && "max-lg:hidden")}>
+              <VoicePanel voice={voice} members={s.members} voiceMode={s.settings.voice} />
+            </div>
             {/* Desktop shows Up Next under the player, so the sidebar only needs two segments. */}
             <SegmentedControl
               aria-label="Sidebar"
@@ -350,17 +360,35 @@ export function RoomView({ roomId }: { roomId: string }) {
                 { value: "people", label: `People · ${online.length}` },
               ]}
             />
-            <SegmentedControl
-              aria-label="Sidebar"
-              className="lg:hidden"
-              value={tab}
-              onValueChange={(v) => setTab(v)}
-              items={[
-                { value: "chat", label: "Chat", badge: unreadBadge },
-                { value: "queue", label: s.queue.length ? `Up Next · ${s.queue.length}` : "Up Next" },
-                { value: "people", label: `People · ${online.length}` },
-              ]}
-            />
+            <div className="flex items-center gap-2 lg:hidden">
+              <SegmentedControl
+                aria-label="Sidebar"
+                className="min-w-0 flex-1"
+                value={tab}
+                onValueChange={(v) => setTab(v)}
+                items={[
+                  { value: "chat", label: "Chat", badge: unreadBadge },
+                  { value: "queue", label: s.queue.length ? `Up Next · ${s.queue.length}` : "Up Next" },
+                  { value: "people", label: `People · ${online.length}` },
+                ]}
+              />
+              {!voice.joined && (
+                <button
+                  type="button"
+                  onClick={voice.join}
+                  disabled={voice.joining}
+                  aria-label={inVoiceCount ? `Join voice (${inVoiceCount} talking)` : "Join voice"}
+                  className="relative grid size-9 shrink-0 place-items-center rounded-full bg-system-green text-white transition-transform duration-200 ease-apple active:scale-90 disabled:opacity-60"
+                >
+                  <Headphones className="size-[18px]" />
+                  {inVoiceCount > 0 && (
+                    <span className="absolute -top-1 -right-1 grid min-w-4 place-items-center rounded-full bg-background px-1 text-[10px] leading-4 font-semibold text-foreground ring-1 ring-separator">
+                      {inVoiceCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className={cn("flex min-h-0 flex-1 flex-col", tab !== "chat" && tab !== "queue" && "hidden", tab === "queue" && "lg:flex", tab === "queue" && "max-lg:hidden")}>
@@ -383,7 +411,16 @@ export function RoomView({ roomId }: { roomId: string }) {
               onSkip={actions.skip}
             />
           </div>
-          {tab === "queue" && <div className="flex min-h-0 flex-1 flex-col lg:hidden">{upNext("list")}</div>}
+          {tab === "queue" && (
+            <div className="flex min-h-0 flex-1 flex-col lg:hidden">
+              {canControl && (
+                <div className="px-3 pb-2">
+                  <AddVideoForm onPlayNow={actions.load} onQueue={actions.enqueue} disabled={false} queueOnly={lobby} />
+                </div>
+              )}
+              {upNext("list")}
+            </div>
+          )}
           {tab === "people" && (
             <PeoplePanel
               members={s.members}

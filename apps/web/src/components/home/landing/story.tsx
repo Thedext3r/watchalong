@@ -285,14 +285,14 @@ export function Story() {
 
           {/* Visual */}
           <div className="relative order-1 md:order-2">
-            <div className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,61,165,0.18),transparent_65%)] blur-2xl" />
+            <div className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,61,165,0.18),transparent_65%)]" />
             <div className="relative h-[340px] overflow-hidden rounded-[32px] bg-card p-7 shadow-apple-lg ring-1 ring-black/5 sm:h-[420px] sm:p-10 dark:ring-white/10">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={active}
-                  initial={{ opacity: 0, scale: 0.94, y: 24, filter: "blur(10px)" }}
-                  animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
-                  exit={{ opacity: 0, scale: 1.04, y: -24, filter: "blur(10px)" }}
+                  initial={{ opacity: 0, scale: 0.94, y: 24 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 1.04, y: -24 }}
                   transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
                   className="flex h-full flex-col justify-center"
                 >

@@ -25,8 +25,8 @@ export function FinalCta() {
       >
         <motion.div aria-hidden style={{ background: bg }} className="pointer-events-none absolute inset-0" />
         <motion.h2
-          initial={{ opacity: 0, y: 30, filter: "blur(12px)" }}
-          whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          initial={{ opacity: 0, y: 30 }}
+          whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.9, ease: [0.32, 0.72, 0, 1] }}
           className="text-display relative text-[clamp(2.75rem,8vw,6.5rem)] leading-none"
