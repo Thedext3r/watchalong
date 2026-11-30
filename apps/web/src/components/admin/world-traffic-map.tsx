@@ -40,6 +40,7 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
     }
   }
   const countryRows = [...countries.values()].sort((a, b) => b.active - a.active || b.visits - a.visits);
+  const totalVisits = countryRows.reduce((n, c) => n + c.visits, 0);
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -149,19 +150,48 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
       </div>
 
       {/* Country / City Breakdown */}
-      <div className="flex flex-col rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
+      {/* Beside the map (wide screens) the card matches the map's height and the list fills
+          it; h-0 + min-h-full stops a long list from stretching the row. */}
+      <div className="flex flex-col rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)] lg:h-0 lg:min-h-full">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary" />
             <h2 className="text-sm font-semibold tracking-tight">Regions & Cities</h2>
           </div>
-          <span className="text-xs text-label-secondary">{countryRows.length} total</span>
+          <span className="text-xs text-label-secondary">
+            {countryRows.length} {countryRows.length === 1 ? "country" : "countries"} · {locations.length}{" "}
+            {locations.length === 1 ? "city" : "cities"}
+          </span>
         </div>
+
+        {/* Countries: share of visits, so the card says something even with few cities. */}
+        {countryRows.length > 0 && (
+          <div className="mb-3 grid gap-2 border-b border-separator/60 pb-3">
+            {countryRows.slice(0, 5).map((c) => {
+              const share = totalVisits ? Math.round((c.visits / totalVisits) * 100) : 0;
+              return (
+                <div key={c.country} className="text-xs">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">{c.country}</span>
+                    <span className="shrink-0 text-label-secondary tabular-nums">
+                      {c.active > 0 && <span className="mr-1.5 text-system-green">{c.active} live</span>}
+                      {share}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-fill">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(share, 2)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <p className="mb-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase">Cities</p>
 
         {locations.length === 0 ? (
           <p className="py-8 text-center text-xs text-label-secondary">No traffic data yet.</p>
         ) : (
-          <div className="scrollbar-thin flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-1">
+          <div className="scrollbar-thin -mx-1 flex max-h-[320px] min-h-0 flex-col gap-2 overflow-y-auto px-1 pb-1 lg:max-h-none lg:flex-1">
             {locations.map((loc) => (
               <button
                 key={loc.key}

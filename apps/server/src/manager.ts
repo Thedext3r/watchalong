@@ -80,6 +80,7 @@ export class RoomManager {
       startedAt: number | null;
     },
   ): Promise<{ room: Room; restored: boolean }> {
+    if (this.closedByAdmin.has(id)) throw new RoomError("This room was closed by the Syncd team.");
     const passwordHash = input.password ? await hashPassword(input.password) : null;
     const existing = this.rooms.get(id); // someone may have restored it while we hashed
     if (existing) return { room: existing, restored: false };
@@ -143,6 +144,26 @@ export class RoomManager {
 
   all(): IterableIterator<Room> {
     return this.rooms.values();
+  }
+
+  /** Rooms an admin closed: they must not come back through a restore. */
+  private closedByAdmin = new Set<string>();
+
+  /** Admin panel: delete a room now. */
+  remove(id: string): Room | undefined {
+    const r = this.rooms.get(id);
+    if (!r) return undefined;
+    this.rooms.delete(id);
+    this.closedByAdmin.add(id);
+    if (r.scheduledAt !== null) this.opts.store.delete(id).catch((e) => logError("store.delete_failed", { room: id }, e));
+    return r;
+  }
+
+  /** People currently connected to any room. */
+  peopleInRooms(): number {
+    let n = 0;
+    for (const r of this.rooms.values()) n += r.onlineCount;
+    return n;
   }
 
   /** Delete rooms that have been empty longer than the TTL. Returns deleted ids. */

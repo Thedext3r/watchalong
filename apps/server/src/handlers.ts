@@ -1,6 +1,7 @@
 import { LIMITS, REACTIONS, ROOM_GONE, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
+import { deviceConnected, deviceDisconnected, recordLoad, recordPlay } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn } from "./log.js";
 import type { RoomManager } from "./manager.js";
 import { rebuildVideo, restoreSchema } from "./restore.js";
@@ -102,7 +103,16 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
   const emitMembers = (room: Room) => io.to(room.id).emit("room:members", room.publicMembers());
   const emitQueue = (room: Room) => io.to(room.id).emit("room:queue", room.queueView());
-  const emitPlayback = (room: Room) => io.to(room.id).emit("room:playback", room.playbackView());
+  // Count each new video once for the admin's "most watched" list, however it started.
+  const countedLoad = new Map<string, number>();
+  const emitPlayback = (room: Room) => {
+    const pb = room.playbackView();
+    if (pb.video && countedLoad.get(room.id) !== pb.loadId) {
+      countedLoad.set(room.id, pb.loadId);
+      recordPlay(pb.video, room.id, room.onlineCount);
+    }
+    io.to(room.id).emit("room:playback", pb);
+  };
   const emitSystem = (room: Room, text: string) => io.to(room.id).emit("chat:message", room.system(text));
 
   /** Tell everyone a scheduled party just went live, and save the new state. */
@@ -161,6 +171,8 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     const fwd = socket.handshake.headers["x-forwarded-for"];
     const ip = ipTag((Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address);
     logInfo("socket.connect", { sid: socket.id, ip, transport: socket.conn.transport.name, sockets: io.engine.clientsCount });
+    deviceConnected(socket.id, socket.handshake.headers["user-agent"]);
+    recordLoad(io.engine.clientsCount, rooms.peopleInRooms());
     socket.conn.once("upgrade", () => logInfo("socket.upgrade", { sid: socket.id, transport: socket.conn.transport.name }));
 
     /** Resolve the caller's room + member id, or throw. */
@@ -281,6 +293,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
           queue: restored.queue.length,
         });
       } else if (isNew) emitSystem(room, `${member.name} joined`);
+      recordLoad(io.engine.clientsCount, rooms.peopleInRooms());
       if (!restored && (p.wasHost || p.restore?.wasHost) && room.returnHostAfterRestore(member)) {
         logInfo("room.host_returned", { room: room.id, member: member.id });
         emitSystem(room, `${member.name} is the host again`);
@@ -575,6 +588,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         secs: Math.round((Date.now() - connectedAt) / 1000),
         sockets: io.engine.clientsCount,
       });
+      deviceDisconnected(socket.id, unexpected);
       leaveCurrent(socket, false);
     });
   });
@@ -602,10 +616,68 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     for (const l of Object.values(limits)) l.sweep();
   }, 30_000);
 
-  return () => {
+  /** Disconnect a member's sockets from a room (after a kick or the room closing). */
+  function detachSockets(roomId: string, socketIds: Iterable<string>, event: "kicked" | "closed", reason = "") {
+    for (const sid of socketIds) {
+      const s = io.sockets.sockets.get(sid);
+      if (!s) continue;
+      if (event === "kicked") s.emit("room:kicked");
+      else s.emit("room:closed", reason);
+      s.leave(roomId);
+      s.data.roomId = undefined;
+      s.data.memberId = undefined;
+    }
+  }
+
+  // Actions for the admin panel (the HTTP routes in index.ts check the password).
+  const admin = {
+    members(roomId: string) {
+      return rooms.get(roomId)?.publicMembers() ?? [];
+    },
+    closeRoom(roomId: string, reason: string) {
+      const room = rooms.remove(roomId);
+      if (!room) throw new RoomError("That room is already gone.");
+      const sids = io.sockets.adapter.rooms.get(roomId) ?? new Set<string>();
+      detachSockets(roomId, [...sids], "closed", reason);
+      for (const m of room.publicMembers()) {
+        clearTimeout(removalTimers.get(timerKey(roomId, m.id)));
+        removalTimers.delete(timerKey(roomId, m.id));
+      }
+      countedLoad.delete(roomId);
+      logWarn("admin.room_closed", { room: roomId, reason });
+    },
+    kick(roomId: string, memberId: string) {
+      const room = rooms.get(roomId);
+      if (!room) throw new RoomError("That room is already gone.");
+      const { target, promoted } = room.adminKick(memberId);
+      removalTimers.delete(timerKey(room.id, target.id));
+      detachSockets(room.id, target.sockets, "kicked");
+      emitSystem(room, `${target.name} was removed`);
+      if (promoted) emitSystem(room, `${promoted.name} is now the host`);
+      emitMembers(room);
+      emitQueue(room);
+      logWarn("admin.kicked", { room: room.id, member: target.id });
+    },
+    broadcast(text: string) {
+      let n = 0;
+      for (const room of rooms.all()) {
+        if (room.onlineCount === 0) continue;
+        emitSystem(room, `📢 ${text}`);
+        n++;
+      }
+      io.emit("server:notice", { level: "info", text });
+      logWarn("admin.broadcast", { rooms: n, text });
+      return n;
+    },
+  };
+
+  const stop = () => {
     clearInterval(typingTimer);
     clearInterval(scheduleTimer);
     clearInterval(sweepTimer);
     for (const t of removalTimers.values()) clearTimeout(t);
   };
+  return { stop, admin };
 }
+
+export type AdminActions = ReturnType<typeof registerHandlers>["admin"];
