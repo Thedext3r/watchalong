@@ -1,19 +1,21 @@
 # Syncd
 
-A free watch-party platform for YouTube videos and live streams: esports finals, premieres, launch events, music drops and more. Create a room, share the link, and everyone sees the same moment, with a shared queue, voice and live chat, and reactions. It's free and needs no sign-up.
+A free watch-party platform for YouTube videos and live streams, Google Drive clips, and Twitch & Kick channels: esports finals, premieres, launch events, music drops and more. Create a room, share the link, and everyone sees the same moment, with a shared queue, voice and live chat, and reactions. It's free and needs no sign-up.
 
 Created by Ayoghee.
 
 ## Features
 
-- **Synced playback.** Play, pause and seek are relayed through the server. Every client estimates its clock offset from the server's and corrects drift over 1.25s, so viewers stay on the same frame. Live streams stay at the live edge.
+- **Multi-platform playback.** Paste links from **YouTube** (videos & live streams), **Google Drive** (publicly shared video clips via an HTTP Range streaming proxy with automatic embed fallback), **Twitch**, or **Kick** channels.
+- **Synced playback & host-only speed/captions.** Play, pause and seek are relayed through the server. Every client estimates its clock offset from the server's and corrects drift, so viewers stay on the same frame while live streams stay at the live edge. Only the **host** can change playback speed (`1x`, `1.5x`, `2x`) and toggle captions, synced across the room.
 - **Shared queue.** Anyone allowed to control playback can add videos, everyone can upvote, and the most-voted video plays next. When a video ends the next one starts on its own, and the server makes sure that happens exactly once.
-- **Chat.** iMessage-style bubbles with replies (tap a quote to jump to the original), typing bubbles, @-mention highlights, floating emoji reactions, deleting your own messages, and slash commands (`/me`, `/shrug`, `/play`, `/queue`, `/skip`, `/help`).
-- **Voice chat.** Join with one click. The host picks who can talk: everyone, or only speakers. Listeners can raise a hand, and the host or a moderator can let them speak. Speaking rings show who's talking. Audio goes directly between browsers over WebRTC, and the server only relays connection setup, so voice costs nothing to run. Up to 12 people can be in voice at once.
+- **Chat, tapbacks & reactions.** iMessage-style bubbles with replies (tap a quote to jump to the original), Tapback reactions on messages, typing bubbles, @-mention highlights, compact floating emoji reactions, deleting your own messages, and slash commands (`/me`, `/shrug`, `/play`, `/queue`, `/skip`, `/help`).
+- **Voice chat.** Join with one click. The host picks who can talk: everyone, or only speakers. Listeners can raise a hand, and the host or a moderator can let them speak. Speaking rings and animated bars show who's talking. Audio goes directly between browsers over WebRTC, and the server only relays connection setup, so voice costs nothing to run. Up to 12 people can be in voice at once.
 - **Roles.** Host, Moderator and Viewer, plus two roles the host can add to anyone: **Chat Moderator** (deletes messages, mutes people in chat) and **Speaker** (can talk in voice). Moderators control playback, hand out Speaker and remove viewers. By default only the host and moderators can add videos or control playback (everyone can still vote on Up Next); the host can open that up to everyone. The host can also transfer host, and remove people (who are then banned from that room). If the host leaves, a moderator or the longest-present viewer takes over.
-- **Rooms and sharing.** Rooms can be public (listed under "Live now") or private, with an optional password. You can invite by link, QR code or 6-character room code. Reconnecting within 20s keeps your seat and role.
+- **Rooms, sharing & restart recovery.** Rooms can be public (listed under "Live now") or private, with an optional password. You can invite by link, QR code or 6-character room code. Reconnecting within 20s keeps your seat and role, and rooms automatically restore under the same link if the server restarts.
 - **Scheduled watch parties.** Pick a start time (and optionally the video or stream) when creating a room. Until then the room is a lobby with a live countdown, chat, voice and Up Next. At the start time it goes live for everyone at once, and late arrivals join in progress. Public parties are listed under "Coming up" on the home page with Add to Calendar (Apple, Outlook, Google). The host can also start early.
-- **Apple-style UI.** SF Pro, frosted-glass bars, iOS segmented controls and switches, inset grouped settings, an Apple TV-style player with skip-10-seconds and a captions toggle, and light and dark themes. YouTube's own pause and end screens are hidden behind a frosted overlay. Keyboard shortcuts on the player: `k`/space, `f`, `m`, `←`/`→`.
+- **Hidden admin panel (`/admin`).** Password-protected dashboard (`ADMIN_PASSWORD` on the server) showing live/scheduled/idle room counts, room codes, member counts, a Natural Earth **Live World Traffic Map** with region/city breakdown, and server **Error Logs**.
+- **Apple-style UI.** SF Pro, frosted-glass bars, iOS segmented controls and switches, inset grouped settings, an Apple TV-style player with skip-10-seconds, HD quality badge, host-only speed & captions controls, and light and dark themes. YouTube's own pause and end screens are hidden behind a frosted overlay. Keyboard shortcuts on the player: `k`/space, `f`, `m`, `←`/`→`.
 
 ## Architecture
 
@@ -62,7 +64,7 @@ The free setup is one server process, comfortable for many small rooms. When you
 - YouTube search in the queue (YouTube Data API, free quota) and playlist import
 - "Ready check" before starting, and countdown timers
 - Larger voice rooms through a free-tier SFU (LiveKit Cloud) instead of the mesh
-- Other sources: Twitch, Vimeo, direct MP4 and HLS links
+- Other sources: Vimeo, direct MP4 and HLS links
 - Polls, timestamped chat ("jump to 12:34"), and per-video comment replays
 - Moderation: slow mode, word filters, mute, and an audit log for hosts
 - PWA install, push notifications when friends start watching, and an embeddable widget
