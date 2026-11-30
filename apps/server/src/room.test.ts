@@ -43,6 +43,30 @@ test("locked controls block viewers but not staff", () => {
   assert.equal(r.playbackView().video?.videoId, "aaaaaaaaaaa");
 });
 
+test("player playback controls (play, pause, seek, speed, captions) are host-only", () => {
+  const r = mk();
+  const host = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
+  const mod = r.join("client-b-xxxxxxxxxx", "Bob", "s2").member;
+  r.setRole(host.id, mod.id, "mod");
+  r.updateSettings(host.id, { controls: "everyone" });
+  r.load(host.id, video("aaaaaaaaaaa"));
+
+  assert.throws(() => r.pause(mod.id, 10), RoomError);
+  assert.throws(() => r.seek(mod.id, 20), RoomError);
+  assert.throws(() => r.setRate(mod.id, 2), RoomError);
+  assert.throws(() => r.setCaptions(mod.id, true), RoomError);
+
+  r.setRate(host.id, 1.5);
+  r.setCaptions(host.id, true);
+  r.seek(host.id, 30);
+  r.pause(host.id, 30);
+  const pb = r.playbackView();
+  assert.equal(pb.playbackRate, 1.5);
+  assert.equal(pb.captions, true);
+  assert.equal(pb.playing, false);
+  assert.equal(pb.position, 30);
+});
+
 test("queue sorts by votes and advances once per ended loadId", () => {
   const r = mk();
   const a = r.join("client-a-xxxxxxxxxx", "Alice", "s1").member;
