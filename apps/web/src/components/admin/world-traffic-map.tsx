@@ -4,47 +4,17 @@ import { Globe, MapPin } from "lucide-react";
 import { useState } from "react";
 import type { AdminTrafficLocation } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { WORLD_LAND_PATHS } from "./world-land-paths";
 
-/** Project (lat, lon) onto a 1000x500 equirectangular SVG canvas. */
+/** Project (lat, lon) onto the 1000x500 equirectangular SVG canvas (lat 85..-60). */
 function project(lat: number, lon: number): { x: number; y: number } {
   const x = ((lon + 180) / 360) * 1000;
-  const y = ((90 - lat) / 180) * 500;
+  const y = ((85 - lat) / 145) * 500;
   return {
     x: Math.max(8, Math.min(992, x)),
     y: Math.max(8, Math.min(492, y)),
   };
 }
-
-/**
- * Simplified continent outlines in equirectangular (1000x500) coordinates so the
- * map renders instantly with zero external tile/API dependencies.
- */
-const LAND_PATHS = [
-  // North America + Central America
-  "M 55 95 L 95 72 L 155 62 L 220 58 L 285 62 L 315 88 L 300 120 L 265 142 L 245 170 L 222 182 L 202 204 L 214 224 L 236 236 L 224 246 L 202 232 L 182 206 L 155 182 L 136 150 L 105 130 L 68 118 Z",
-  // Greenland
-  "M 328 40 L 385 32 L 415 48 L 392 86 L 352 96 L 325 76 Z",
-  // South America
-  "M 238 248 L 278 250 L 318 272 L 348 302 L 335 344 L 306 382 L 282 426 L 264 452 L 252 444 L 256 392 L 244 342 L 228 292 Z",
-  // UK & Ireland
-  "M 468 100 L 482 96 L 486 116 L 470 120 Z",
-  // Europe
-  "M 468 136 L 490 112 L 520 92 L 560 80 L 605 84 L 615 112 L 598 142 L 575 154 L 548 166 L 520 162 L 492 168 L 468 158 Z",
-  // Africa
-  "M 465 178 L 512 172 L 558 182 L 594 214 L 612 246 L 594 294 L 574 344 L 544 378 L 518 370 L 505 318 L 492 276 L 458 252 L 452 212 Z",
-  // Madagascar
-  "M 604 316 L 618 312 L 614 346 L 600 344 Z",
-  // Asia
-  "M 602 82 L 668 62 L 758 60 L 848 72 L 905 90 L 892 124 L 856 144 L 832 176 L 802 206 L 766 226 L 732 238 L 704 260 L 686 232 L 656 224 L 626 206 L 598 184 L 588 152 Z",
-  // Japan
-  "M 868 134 L 882 126 L 886 154 L 870 164 Z",
-  // SE Asia / Indonesia islands
-  "M 760 256 L 792 258 L 804 274 L 774 278 Z M 815 268 L 846 270 L 850 282 L 818 282 Z",
-  // Australia
-  "M 786 312 L 838 298 L 882 316 L 894 354 L 866 382 L 816 380 L 784 358 Z",
-  // New Zealand
-  "M 926 376 L 942 368 L 944 396 L 926 402 Z",
-];
 
 export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation[] }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -114,8 +84,8 @@ export function WorldTrafficMap({ locations }: { locations: AdminTrafficLocation
             </g>
 
             {/* Continents */}
-            <g className="fill-foreground/10 stroke-foreground/15" strokeWidth="1.2" strokeLinejoin="round">
-              {LAND_PATHS.map((d, i) => (
+            <g className="fill-foreground/20 stroke-foreground/10" strokeWidth="0.6" strokeLinejoin="round">
+              {WORLD_LAND_PATHS.map((d, i) => (
                 <path key={i} d={d} />
               ))}
             </g>
