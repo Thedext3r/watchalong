@@ -749,6 +749,36 @@ export function YouTubePlayer({
                   <Lock className="size-3" /> Host has the remote
                 </span>
               )}
+              {canControl && !isLive && (
+                <div className="ml-1 flex items-center gap-0.5">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => seekTo(currentPos() - 5)}
+                        aria-label="Back 5 seconds"
+                        className={cn(glassBtn, "h-8 px-2 font-mono text-[11px] font-semibold tabular-nums")}
+                      >
+                        -5s
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Back 5 seconds</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => seekTo(currentPos() + 5)}
+                        aria-label="Forward 5 seconds"
+                        className={cn(glassBtn, "h-8 px-2 font-mono text-[11px] font-semibold tabular-nums")}
+                      >
+                        +5s
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Forward 5 seconds</TooltipContent>
+                  </Tooltip>
+                </div>
+              )}
               <div className="ml-auto flex items-center">
                 {quality && (
                   <Tooltip>
