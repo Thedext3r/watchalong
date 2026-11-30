@@ -55,6 +55,8 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
+const PLAYBACK_RATES = [1, 1.5, 2] as const;
+type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
 /** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
 const LAYOUT_W = 3840;
@@ -147,6 +149,8 @@ export function YouTubePlayer({
   const [ytState, setYtState] = useState<number>(PS.UNSTARTED);
   const [captions, setCaptions] = useState(false);
   const captionsRef = useRef(false);
+  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
+  const playbackRateRef = useRef<PlaybackRate>(1);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<string | null>(null);
   /** The player's layout box, scaled down to fit (see the ResizeObserver below). */
@@ -231,6 +235,11 @@ export function YouTubePlayer({
               const data = (p as unknown as { getVideoData?: () => { isLive?: boolean } })?.getVideoData?.();
               if (data?.isLive || pbRef.current.live) goLive(p);
               applyCaptions(p, captionsRef.current);
+              try {
+                p?.setPlaybackRate?.(playbackRateRef.current);
+              } catch {
+                /* ignore */
+              }
             }
             if (e.data === PS.ENDED) endedRef.current(pbRef.current.loadId);
           },
@@ -687,6 +696,31 @@ export function YouTubePlayer({
                       </span>
                     </TooltipTrigger>
                     <TooltipContent>Plays in HD whenever your connection allows</TooltipContent>
+                  </Tooltip>
+                )}
+                {!isLive && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
+                          const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+                          playbackRateRef.current = next;
+                          setPlaybackRate(next);
+                          try {
+                            playerRef.current?.setPlaybackRate?.(next);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                        aria-label={`Playback speed ${playbackRate}x`}
+                        className={cn(glassBtn, "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums")}
+                      >
+                        {playbackRate}x
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
                   </Tooltip>
                 )}
                 <Tooltip>
