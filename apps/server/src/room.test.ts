@@ -248,6 +248,15 @@ test("parseMediaUrl handles YouTube links and Twitch/Kick channels", () => {
   assert.equal(parseMediaUrl("https://kick.com/browse"), null);
   assert.equal(parseMediaUrl("https://kick.com/video/0b1c2d3e"), null);
   assert.equal(parseMediaUrl("https://evil.com/shroud"), null);
+  assert.deepEqual(parseMediaUrl("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz12345/view?usp=sharing"), {
+    provider: "gdrive",
+    id: "1AbCdEfGhIjKlMnOpQrStUvWxYz12345",
+  });
+  assert.deepEqual(parseMediaUrl("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz12345"), {
+    provider: "gdrive",
+    id: "1AbCdEfGhIjKlMnOpQrStUvWxYz12345",
+  });
+  assert.equal(parseMediaUrl("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz12345"), null);
 });
 
 test("Twitch and Kick channels play as live from the start", () => {

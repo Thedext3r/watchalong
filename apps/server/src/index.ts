@@ -8,6 +8,7 @@ import { registerHandlers, type IO } from "./handlers.js";
 import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
+import { handleDriveStream } from "./drive.js";
 import { errorLogs } from "./error-log.js";
 import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
 import { TrafficTracker } from "./traffic.js";
@@ -193,6 +194,10 @@ const http = createServer(async (req, res) => {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
       errorLogs.clear();
       return send(req, res, 200, { ok: true });
+    }
+    const driveMatch = url.pathname.match(/^\/api\/drive\/([^/]+)$/);
+    if (req.method === "GET" && driveMatch) {
+      return await handleDriveStream(driveMatch[1], req, res, corsHeaders(req));
     }
     const m = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (req.method === "GET" && m) {
