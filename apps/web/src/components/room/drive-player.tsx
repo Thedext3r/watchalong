@@ -42,6 +42,8 @@ export function DrivePlayer({
   onEnded,
   onSkip,
   hasQueue,
+  fullscreen: roomFullscreen,
+  onToggleFullscreen,
 }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -67,6 +69,7 @@ export function DrivePlayer({
   });
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const fs = onToggleFullscreen ? !!roomFullscreen : fullscreen;
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -228,7 +231,7 @@ export function DrivePlayer({
       ref={containerRef}
       onMouseMove={poke}
       onMouseLeave={() => playback.playing && setControlsVisible(false)}
-      className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-[var(--shadow-apple-lg)] select-none"
+      className={cn("relative aspect-video w-full overflow-hidden bg-black select-none", fs ? "rounded-none" : "rounded-2xl shadow-[var(--shadow-apple-lg)]")}
     >
       <video
         ref={videoRef}
@@ -389,8 +392,8 @@ export function DrivePlayer({
                 <TooltipContent>{hasQueue ? "Play next" : "Stop"}</TooltipContent>
               </Tooltip>
             )}
-            <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} className={cn(glassBtn, "size-8")}>
-              {fullscreen ? <Minimize className="size-[18px]" /> : <Maximize className="size-[18px]" />}
+            <button type="button" onClick={onToggleFullscreen ?? toggleFullscreen} aria-label={fs ? "Exit full screen" : "Full screen"} className={cn(glassBtn, "size-8")}>
+              {fs ? <Minimize className="size-[18px]" /> : <Maximize className="size-[18px]" />}
             </button>
           </div>
         </div>
