@@ -57,7 +57,40 @@ const LIVE_BEHIND_MAX = 20;
 const VOLUME_KEY = "wa:volume";
 
 /** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
-const LAYOUT_W = 3840;
+/** Layout widths that map to YouTube's quality steps: 480p, 720p, 1080p, 1440p, 4K. */
+const LAYOUT_STEPS = [854, 1280, 1920, 2560, 3840] as const;
+
+/**
+ * True where YouTube multiplies the player's size by the screen's pixel density when
+ * picking quality: Safari, and every browser on iPhone and iPad (they all use WebKit).
+ * Measured: on an iPhone (3x screen), a 1280px player streams 4K and a 427px one 720p.
+ * Chrome (including Android) doesn't, and picks from the layout size alone.
+ */
+function qualityScalesWithDensity(): boolean {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const safari = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR|Android/.test(ua);
+  return ios || safari;
+}
+
+/**
+ * How big to lay the player out, which decides the quality YouTube streams.
+ * - Desktops: at least 1080p, up to what the screen can actually show (4K on 4K screens).
+ * - Phones and tablets: 720p, or 1080p in full screen. Streaming 4K to phones made them
+ *   lag, heat up and crash (iPhones were getting 4K before this).
+ * - Slow connections or Data Saver: 480p.
+ */
+function layoutWidth(cssWidth: number, fullscreen: boolean): number {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  let cap: number = touch ? (fullscreen ? 1920 : 1280) : 3840;
+  if (conn?.saveData || /(^|-)(2g|3g)$/.test(conn?.effectiveType ?? "")) cap = 854;
+  const want = Math.max(cssWidth * dpr, touch ? 0 : 1920);
+  const target = LAYOUT_STEPS.find((s) => s >= Math.min(want, cap)) ?? cap;
+  // Where quality is picked from size x density, lay out smaller so the result matches.
+  return qualityScalesWithDensity() ? Math.round(target / dpr) : target;
+}
 
 /** YouTube's quality ids, shown the way people know them. */
 const QUALITY_LABEL: Record<string, string> = {
@@ -283,9 +316,8 @@ export function YouTubePlayer({
 
   /**
    * YouTube picks the stream quality partly from how big the player is laid out, and
-   * embeds can't ask for a quality any other way. So the player is always laid out at
-   * 4K size and scaled down to fit: YouTube then streams the highest quality the video
-   * has (up to 2160p), dropping lower only when the connection can't keep up.
+   * embeds can't ask for a quality any other way. So the player is laid out at the size
+   * for the quality this device should get (see layoutWidth) and scaled to fit.
    */
   useLayoutEffect(() => {
     const box = containerRef.current;
@@ -294,15 +326,16 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      inner.style.width = `${LAYOUT_W}px`;
-      inner.style.height = `${(LAYOUT_W * 9) / 16}px`;
-      inner.style.transform = `scale(${w / LAYOUT_W})`;
+      const L = layoutWidth(w, fullscreen);
+      inner.style.width = `${L}px`;
+      inner.style.height = `${(L * 9) / 16}px`;
+      inner.style.transform = `scale(${w / L})`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, []);
+  }, [fullscreen]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -545,7 +578,7 @@ export function YouTubePlayer({
       {playback.video &&
         !error &&
         ((!playback.playing && (ytState === PS.PAUSED || ytState === PS.CUED)) || ytState === PS.ENDED) && (
-        <div className="animate-in fade-in-0 pointer-events-none absolute inset-0 bg-black/45 backdrop-blur-2xl duration-300" aria-hidden />
+        <div className="animate-in fade-in-0 pointer-events-none absolute inset-0 bg-black/45 backdrop-blur-2xl duration-300 pointer-coarse:bg-black/60 pointer-coarse:backdrop-blur-none" aria-hidden />
       )}
 
       {/* Click shield: keeps clicks out of the iframe so every action goes through room sync. */}
