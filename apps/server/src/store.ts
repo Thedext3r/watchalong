@@ -20,6 +20,9 @@ export interface RoomStore {
   save(r: RoomRecord): Promise<void>;
   delete(id: string): Promise<void>;
   loadAll(): Promise<RoomRecord[]>;
+  /** Optional small append-only log (newest first), used for the admin's restart history. */
+  pushLog?(key: string, value: string, keep: number): Promise<void>;
+  listLog?(key: string, count: number): Promise<string[]>;
 }
 
 /** Default: nothing survives a restart. Fine for instant rooms. */
@@ -65,6 +68,15 @@ export class UpstashStore implements RoomStore {
 
   async delete(id: string) {
     await this.cmd("DEL", this.prefix + id);
+  }
+
+  async pushLog(key: string, value: string, keep: number) {
+    await this.cmd("LPUSH", key, value);
+    await this.cmd("LTRIM", key, 0, keep - 1);
+  }
+
+  async listLog(key: string, count: number): Promise<string[]> {
+    return this.cmd<string[]>("LRANGE", key, 0, count - 1);
   }
 
   async loadAll(): Promise<RoomRecord[]> {

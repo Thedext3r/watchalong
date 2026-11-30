@@ -74,6 +74,8 @@ export function useRoom(roomId: string) {
   const [status, setStatus] = useState<RoomStatus>("idle");
   const [connected, setConnected] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  /** Set when the room was closed (by an admin) while we were in it. */
+  const [closedReason, setClosedReason] = useState<string | null>(null);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [state, setState] = useState<RoomState | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
@@ -337,6 +339,7 @@ export function useRoom(roomId: string) {
     socket.on("room:closed", (reason) => {
       credsRef.current = null;
       forgetRoomMemory(roomId);
+      setClosedReason(reason);
       setJoinError(reason);
       setStatus("error");
     });
@@ -497,6 +500,7 @@ export function useRoom(roomId: string) {
     status,
     connected,
     joinError,
+    closedReason,
     needsPassword,
     state,
     self,

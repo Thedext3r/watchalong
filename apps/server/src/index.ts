@@ -10,6 +10,7 @@ import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
 import { handleDriveStream } from "./drive.js";
 import { errorLogs } from "./error-log.js";
+import { deviceProblem, insightsSnapshot, loadRestarts, recordHealth, recordRestart } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
 import { TrafficTracker } from "./traffic.js";
 import { RateLimiter, cleanText } from "./util.js";
@@ -38,6 +39,7 @@ const adminLimiter = new RateLimiter(10, 1 / 60);
 // Crashes and stray promise errors: log them with as much context as possible.
 process.on("uncaughtException", (e) => {
   logError("process.uncaught_exception", { uptime: Math.round(process.uptime()) }, e);
+  void recordRestart({ at: Date.now(), kind: "crash", detail: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200) });
   // State may be corrupt after an uncaught exception; exit so Render restarts cleanly.
   setTimeout(() => process.exit(1), 500).unref();
 });
@@ -151,6 +153,7 @@ const http = createServer(async (req, res) => {
       const { kind, message, ...rest } = body.data;
       const level = kind.startsWith("info.") ? "info" : kind.startsWith("error.") ? "error" : "warn";
       (level === "info" ? logInfo : level === "error" ? logError : logWarn)(`client.${kind}`, { ip: ipTag(ip), message, ...rest });
+      if (level !== "info" && kind !== "disconnected") deviceProblem(body.data.ua);
       return send(req, res, 204, null);
     }
     if (req.method === "GET" && url.pathname === "/api/rooms") {
@@ -183,7 +186,8 @@ const http = createServer(async (req, res) => {
           totalMembersOnline,
           activeConnections: trafficSummary.activeSockets,
         },
-        rooms: allRooms,
+        rooms: allRooms.map((r) => ({ ...r, members: admin.members(r.id) })),
+        insights: insightsSnapshot(),
         traffic: trafficSummary,
         errors: errorLogs.list(),
         events: recentEvents().slice(0, 300),
@@ -198,6 +202,29 @@ const http = createServer(async (req, res) => {
     const driveMatch = url.pathname.match(/^\/api\/drive\/([^/]+)$/);
     if (req.method === "GET" && driveMatch) {
       return await handleDriveStream(driveMatch[1], req, res, corsHeaders(req));
+    }
+    // ----- admin actions -----
+    const adminRoom = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9]{4,16})\/(close|kick)$/);
+    if (req.method === "POST" && adminRoom) {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const body = z
+        .object({ reason: z.string().max(200).optional(), memberId: z.string().max(32).optional() })
+        .safeParse(await readJson(req));
+      if (!body.success) return send(req, res, 400, { error: "Invalid request." });
+      if (adminRoom[2] === "close") {
+        admin.closeRoom(adminRoom[1], cleanText(body.data.reason ?? "", 200) || "This room was closed by the Syncd team.");
+      } else {
+        if (!body.data.memberId) return send(req, res, 400, { error: "Pick someone to remove." });
+        admin.kick(adminRoom[1], body.data.memberId);
+      }
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/broadcast") {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const body = z.object({ text: z.string().min(1).max(300) }).safeParse(await readJson(req));
+      const text = body.success ? cleanText(body.data.text, 300) : "";
+      if (!text) return send(req, res, 400, { error: "Write a message first." });
+      return send(req, res, 200, { ok: true, rooms: admin.broadcast(text) });
     }
     const m = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (req.method === "GET" && m) {
@@ -290,9 +317,11 @@ io.on("connection", (socket) => {
   });
 });
 
-const stop = registerHandlers(io, rooms);
+const { stop, admin } = registerHandlers(io, rooms);
 
 await rooms.hydrate();
+await loadRestarts(store);
+void recordRestart({ at: Date.now(), kind: "start", detail: process.env.RENDER_GIT_COMMIT?.slice(0, 7) });
 http.listen(PORT, () => {
   logInfo("server.start", {
     port: PORT,
@@ -307,14 +336,31 @@ http.listen(PORT, () => {
 // Server freezes: if the event loop is blocked (CPU starved on the free plan, a slow
 // handler), every connection stalls at once. Catch it as it happens...
 let lastTick = Date.now();
+let minuteMaxLate = 0;
 setInterval(() => {
   const late = Date.now() - lastTick - 1000;
+  minuteMaxLate = Math.max(minuteMaxLate, late);
   if (late > 2000) logWarn("server.stall", { ms: late, rooms: rooms.size, sockets: io.engine.clientsCount });
   lastTick = Date.now();
 }, 1000).unref();
 // ...and summarize how responsive it was in each heartbeat.
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
+
+// Health history for the admin panel: one sample a minute, six hours kept.
+setInterval(() => {
+  const mem = process.memoryUsage();
+  recordHealth({
+    t: Date.now(),
+    rssMb: Math.round(mem.rss / 1048576),
+    heapMb: Math.round(mem.heapUsed / 1048576),
+    sockets: io.engine.clientsCount,
+    rooms: rooms.size,
+    inRooms: rooms.peopleInRooms(),
+    lagMaxMs: Math.max(0, Math.round(minuteMaxLate)),
+  });
+  minuteMaxLate = 0;
+}, 60_000).unref();
 
 // Heartbeat: load and memory every 5 minutes, so slowdowns and leaks show up in the logs.
 setInterval(() => {
@@ -340,6 +386,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     // Render sends SIGTERM on every deploy and restart. Rooms live in memory, so clients
     // will restore them from their side when they reconnect.
     logWarn("server.stop", { signal: sig, rooms: rooms.size, sockets: io.engine.clientsCount, uptime: Math.round(process.uptime()) });
+    void recordRestart({ at: Date.now(), kind: "stop", detail: `${sig} after ${Math.round(process.uptime() / 60)} min` });
     stop();
     io.close();
     http.close(() => process.exit(0));

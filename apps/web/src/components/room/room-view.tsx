@@ -135,6 +135,10 @@ export function RoomView({ roomId }: { roomId: string }) {
     );
   }
 
+  if (room.closedReason) {
+    return <Notice icon={<Ban className="size-7 text-label-secondary" />} title="This room was closed" description={room.closedReason} />;
+  }
+
   if (!s || !room.self || room.status === "idle" || room.status === "joining" || room.status === "error") {
     if (preview.kind === "missing" && !canRestore) {
       return (

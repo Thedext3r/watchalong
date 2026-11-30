@@ -301,6 +301,15 @@ export class Room {
     return target;
   }
 
+  /** Admin panel: remove anyone (even the host) and keep them out of this room. */
+  adminKick(targetId: string): { target: InternalMember; promoted?: InternalMember } {
+    const target = this.members.get(targetId);
+    if (!target) throw new RoomError("That person already left.");
+    this.banned.add(target.clientKey);
+    const { promoted } = this.remove(target.id);
+    return { target, promoted };
+  }
+
   setRole(actorId: string, targetId: string, role: "mod" | "viewer"): InternalMember {
     const actor = this.members.get(actorId);
     if (actor?.role !== "host") throw new RoomError("Only the host can change roles.");

@@ -16,8 +16,12 @@ import {
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { BroadcastButton, RoomActions } from "@/components/admin/admin-actions";
+import { AudiencePanel } from "@/components/admin/audience-panel";
+import { HealthPanel, PeaksRow } from "@/components/admin/health-panel";
 import { WorldTrafficMap } from "@/components/admin/world-traffic-map";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { api, type AdminStats, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +46,7 @@ export default function AdminPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [clearingErrors, setClearingErrors] = useState(false);
+  const [view, setView] = useState<"overview" | "rooms" | "audience" | "health" | "activity" | "logs">("overview");
   const [eventLevel, setEventLevel] = useState<"all" | "problems">("all");
   const [eventQuery, setEventQuery] = useState("");
 
@@ -214,7 +219,8 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <BroadcastButton password={password} />
             <Button variant="outline" size="sm" onClick={() => void loadStats(password)} disabled={loading}>
               <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
               Refresh
@@ -226,6 +232,29 @@ export default function AdminPage() {
           </div>
         </header>
 
+        <SegmentedControl
+          aria-label="Admin sections"
+          className="max-w-3xl [&_button]:text-[13px]"
+          value={view}
+          onValueChange={setView}
+          items={[
+            { value: "overview", label: "Overview" },
+            { value: "rooms", label: `Rooms · ${stats.rooms.length}` },
+            { value: "audience", label: "Audience" },
+            { value: "health", label: "Health" },
+            { value: "activity", label: "Activity" },
+            {
+              value: "logs",
+              label: "Logs",
+              badge: stats.errors.length ? (
+                <span className="rounded-full bg-destructive px-1.5 text-[10px] leading-4 font-semibold text-white">{stats.errors.length}</span>
+              ) : undefined,
+            },
+          ]}
+        />
+
+        {view === "overview" && (
+        <>
         {/* KPI Cards */}
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
@@ -272,9 +301,19 @@ export default function AdminPage() {
         </section>
 
         {/* World Traffic Map */}
+        {stats.insights && <PeaksRow insights={stats.insights} />}
+
         <WorldTrafficMap locations={stats.traffic.locations} />
+        </>
+        )}
+
+        {view === "audience" &&
+          (stats.insights ? <AudiencePanel insights={stats.insights} /> : <p className="text-sm text-label-secondary">Update the server to see this.</p>)}
+        {view === "health" &&
+          (stats.insights ? <HealthPanel insights={stats.insights} /> : <p className="text-sm text-label-secondary">Update the server to see this.</p>)}
 
         {/* Rooms Table */}
+        {view === "rooms" && (
         <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -325,6 +364,7 @@ export default function AdminPage() {
                     <th className="pb-2.5 font-medium">People</th>
                     <th className="pb-2.5 font-medium">Status</th>
                     <th className="pb-2.5 font-medium">Now Playing</th>
+                    <th className="pb-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
@@ -385,6 +425,9 @@ export default function AdminPage() {
                         <td className="max-w-[240px] truncate py-2.5 text-label-secondary">
                           {r.nowPlaying ? r.nowPlaying.title : "—"}
                         </td>
+                        <td className="py-2.5 pl-2">
+                          <RoomActions password={password} room={r} onChanged={() => void loadStats(password, true)} />
+                        </td>
                       </tr>
                     );
                   })}
@@ -393,8 +436,10 @@ export default function AdminPage() {
             </div>
           )}
         </section>
+        )}
 
         {/* Error Logs */}
+        {view === "logs" && (
         <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -416,7 +461,7 @@ export default function AdminPage() {
               No errors or warnings recorded since the last restart.
             </div>
           ) : (
-            <div className="scrollbar-thin flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-1">
+            <div className="scrollbar-thin flex max-h-[70vh] flex-col gap-2 overflow-y-auto pr-1">
               {stats.errors.map((err) => (
                 <div
                   key={err.id}
@@ -456,8 +501,10 @@ export default function AdminPage() {
             </div>
           )}
         </section>
+        )}
 
         {/* Activity: every server event (joins, disconnects with reasons, restores, client reports) */}
+        {view === "activity" && (
         <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -482,7 +529,7 @@ export default function AdminPage() {
               </Button>
             </div>
           </div>
-          <div className="scrollbar-thin flex max-h-[480px] flex-col overflow-y-auto pr-1">
+          <div className="scrollbar-thin flex max-h-[70vh] flex-col overflow-y-auto pr-1">
             {(stats.events ?? [])
               .filter((e) => eventLevel === "all" || e.level !== "info")
               .filter((e) => !eventQuery || JSON.stringify(e).toLowerCase().includes(eventQuery.toLowerCase()))
@@ -516,6 +563,7 @@ export default function AdminPage() {
             {!stats.events?.length && <div className="py-8 text-center text-label-secondary">No activity recorded yet.</div>}
           </div>
         </section>
+        )}
       </div>
     </main>
   );

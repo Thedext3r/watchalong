@@ -1,4 +1,4 @@
-import type { RoomSummary, Visibility } from "@watchalong/shared";
+import type { Member, RoomSummary, Visibility } from "@watchalong/shared";
 import { SERVER_URL } from "./config";
 import { getClientKey } from "./identity";
 
@@ -35,6 +35,8 @@ export interface CreateRoomInput {
 }
 
 export interface AdminRoomSummary extends RoomSummary {
+  /** Everyone in the room (older servers don't send it). */
+  members?: Member[];
   upcoming: boolean;
   startedAt: number | null;
 }
@@ -82,6 +84,58 @@ export interface AdminStats {
   /** Every server event, newest first (older servers don't send it). */
   events?: AdminEvent[];
   memory?: { rssMb: number; heapMb: number };
+  insights?: AdminInsights;
+}
+
+export interface AdminDeviceRow {
+  device: string;
+  browser: string;
+  online: number;
+  sessions: number;
+  drops: number;
+  problems: number;
+}
+
+export interface AdminPeak {
+  sockets: number;
+  inRooms: number;
+  at: number;
+}
+
+export interface AdminVideoRow {
+  provider: string;
+  videoId: string;
+  title: string;
+  author: string;
+  plays: number;
+  rooms: number;
+  peakViewers: number;
+  lastPlayed: number;
+}
+
+export interface AdminHealthSample {
+  t: number;
+  rssMb: number;
+  heapMb: number;
+  sockets: number;
+  rooms: number;
+  inRooms: number;
+  lagMaxMs: number;
+}
+
+export interface AdminRestart {
+  at: number;
+  kind: "start" | "stop" | "crash";
+  detail?: string;
+}
+
+export interface AdminInsights {
+  devices: AdminDeviceRow[];
+  peaks: { today: AdminPeak; sinceStart: AdminPeak };
+  topVideos: AdminVideoRow[];
+  health: AdminHealthSample[];
+  restarts: AdminRestart[];
+  restartsSaved: boolean;
 }
 
 export interface AdminEvent {
@@ -105,6 +159,24 @@ export const api = {
   getAdminStats: (password: string) =>
     request<AdminStats>("/api/admin/stats", {
       headers: { "X-Admin-Password": password },
+    }),
+  adminCloseRoom: (password: string, roomId: string, reason?: string) =>
+    request<{ ok: boolean }>(`/api/admin/rooms/${encodeURIComponent(roomId)}/close`, {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ reason }),
+    }),
+  adminKick: (password: string, roomId: string, memberId: string) =>
+    request<{ ok: boolean }>(`/api/admin/rooms/${encodeURIComponent(roomId)}/kick`, {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ memberId }),
+    }),
+  adminBroadcast: (password: string, text: string) =>
+    request<{ ok: boolean; rooms: number }>("/api/admin/broadcast", {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ text }),
     }),
   clearAdminErrors: (password: string) =>
     request<{ ok: boolean }>("/api/admin/errors/clear", {
