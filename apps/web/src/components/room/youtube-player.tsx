@@ -364,7 +364,7 @@ export function YouTubePlayer({
           playAttemptRef.current = Date.now();
         }
       }
-      if (!live && !nearEnd && canSeek && Math.abs(current - target) > DRIFT_PLAYING) {
+      if (!live && !nearEnd && canSeek && playbackRateRef.current === 1 && Math.abs(current - target) > DRIFT_PLAYING) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
@@ -381,7 +381,7 @@ export function YouTubePlayer({
     } else {
       playAttemptRef.current = null;
       if (state === PS.PLAYING || state === PS.BUFFERING) p.pauseVideo();
-      if (!live && canSeek && Math.abs(current - target) > DRIFT_PAUSED) {
+      if (!live && canSeek && playbackRateRef.current === 1 && Math.abs(current - target) > DRIFT_PAUSED) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
