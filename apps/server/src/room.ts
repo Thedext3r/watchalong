@@ -467,6 +467,13 @@ export class Room {
     this.playback = { ...this.playback, position: pos, updatedAt: now, playbackRate: rate };
   }
 
+  setCaptions(actorId: string, enabled: boolean) {
+    const m = this.requireMember(actorId);
+    if (m.role !== "host") throw new RoomError("Only the host can change captions.");
+    if (!this.playback.video) return;
+    this.playback = { ...this.playback, captions: enabled };
+  }
+
   /**
    * A client reports the current video finished. Several clients report the same
    * end, so only the first report for a given loadId advances the queue. When

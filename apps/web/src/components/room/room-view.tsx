@@ -306,6 +306,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                 onPause={actions.pause}
                 onSeek={actions.seek}
                 onRate={actions.setRate}
+                onCaptions={actions.setCaptions}
                 onEnded={actions.ended}
               onLive={actions.live}
                 onSkip={actions.skip}

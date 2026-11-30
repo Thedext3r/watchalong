@@ -98,6 +98,7 @@ export interface PlayerProps {
   onPause: (position: number) => void;
   onSeek: (position: number) => void;
   onRate?: (rate: PlaybackRate) => void;
+  onCaptions?: (enabled: boolean) => void;
   onEnded: (loadId: number) => void;
   /** Report that the current video turned out to be a live stream. */
   onLive: (loadId: number) => void;
@@ -114,6 +115,7 @@ export function YouTubePlayer({
   onPause,
   onSeek,
   onRate,
+  onCaptions,
   onEnded,
   onLive,
   onSkip,
@@ -149,8 +151,9 @@ export function YouTubePlayer({
   const [blocked, setBlocked] = useState(false);
   /** YouTube's local player state; used to hide YouTube's own pause and end screens. */
   const [ytState, setYtState] = useState<number>(PS.UNSTARTED);
-  const [captions, setCaptions] = useState(false);
-  const captionsRef = useRef(false);
+  const captions = !!playback.captions;
+  const captionsRef = useRef(captions);
+  const appliedCaptionsRef = useRef<boolean | null>(null);
   const playbackRate: PlaybackRate = playback.playbackRate ?? 1;
   const playbackRateRef = useRef<PlaybackRate>(playbackRate);
   const [error, setError] = useState<string | null>(null);
@@ -180,6 +183,7 @@ export function YouTubePlayer({
     endedRef.current = onEnded;
     liveCbRef.current = onLive;
     isLiveRef.current = isLive;
+    captionsRef.current = !!playback.captions;
     playbackRateRef.current = playback.playbackRate ?? 1;
   });
 
@@ -319,6 +323,7 @@ export function YouTubePlayer({
 
     if (loadedRef.current !== pb.loadId) {
       loadedRef.current = pb.loadId;
+      appliedCaptionsRef.current = null;
       setError(null);
       setIsLive(!!pb.live);
       isLiveRef.current = !!pb.live;
@@ -355,11 +360,18 @@ export function YouTubePlayer({
     const nearEnd = dur > 0 && target > dur - 1;
     const driftLimit = DRIFT_PLAYING * targetRate;
 
-    if (!live && state === PS.PLAYING) {
-      try {
-        if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
-      } catch {
-        /* ignore */
+    if (state === PS.PLAYING) {
+      const wantCaptions = !!pb.captions;
+      if (appliedCaptionsRef.current !== wantCaptions) {
+        appliedCaptionsRef.current = wantCaptions;
+        applyCaptions(p, wantCaptions);
+      }
+      if (!live) {
+        try {
+          if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
+        } catch {
+          /* ignore */
+        }
       }
     }
 
@@ -743,25 +755,33 @@ export function YouTubePlayer({
                     {playbackRate}x
                   </span>
                 )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !captions;
-                        captionsRef.current = next;
-                        setCaptions(next);
-                        applyCaptions(playerRef.current, next);
-                      }}
-                      aria-pressed={captions}
-                      aria-label={captions ? "Turn captions off" : "Turn captions on"}
-                      className={cn(glassBtn, "size-8")}
-                    >
-                      {captions ? <Captions className="size-[18px]" /> : <CaptionsOff className="size-[18px] opacity-80" />}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{captions ? "Captions on" : "Captions off"}</TooltipContent>
-                </Tooltip>
+                {isHost && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !captions;
+                          captionsRef.current = next;
+                          appliedCaptionsRef.current = next;
+                          applyCaptions(playerRef.current, next);
+                          onCaptions?.(next);
+                        }}
+                        aria-pressed={captions}
+                        aria-label={captions ? "Turn captions off" : "Turn captions on"}
+                        className={cn(glassBtn, "size-8")}
+                      >
+                        {captions ? <Captions className="size-[18px]" /> : <CaptionsOff className="size-[18px] opacity-80" />}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{captions ? "Captions on" : "Captions off"}</TooltipContent>
+                  </Tooltip>
+                )}
+                {!isHost && captions && (
+                  <span className="mr-1 inline-flex h-5 items-center rounded-[5px] bg-white/20 px-1.5 text-[11px] font-semibold text-white">
+                    CC
+                  </span>
+                )}
                 {canControl && (
                   <Tooltip>
                     <TooltipTrigger asChild>
