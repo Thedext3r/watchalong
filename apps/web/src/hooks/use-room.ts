@@ -427,6 +427,7 @@ export function useRoom(roomId: string) {
       pause: (position: number) => s()?.emit("player:pause", { position }),
       seek: (position: number) => s()?.emit("player:seek", { position }),
       setRate: (rate: PlaybackRate) => s()?.emit("player:rate", { rate }),
+      setCaptions: (enabled: boolean) => s()?.emit("player:captions", { enabled }),
       ended: (loadId: number) => s()?.emit("player:ended", { loadId }),
       live: (loadId: number) => s()?.emit("player:live", { loadId }),
       skip: () => s()?.emit("queue:skip"),

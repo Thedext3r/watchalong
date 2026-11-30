@@ -103,6 +103,8 @@ export interface PlaybackState {
   loadId: number;
   /** Host-controlled playback speed (defaults to 1). */
   playbackRate?: PlaybackRate;
+  /** Host-controlled captions state (defaults to false). */
+  captions?: boolean;
   /**
    * True once any client has detected that this video is a live stream. Live streams
    * play at the live edge instead of a shared position.
@@ -256,6 +258,7 @@ export interface ClientToServerEvents {
   "player:pause": (p: { position: number }) => void;
   "player:seek": (p: { position: number }) => void;
   "player:rate": (p: { rate: PlaybackRate }) => void;
+  "player:captions": (p: { enabled: boolean }) => void;
   "player:ended": (p: { loadId: number }) => void;
   "player:live": (p: { loadId: number }) => void;
   "queue:add": (p: { url: string }, ack: Ack) => void;
