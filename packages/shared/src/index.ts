@@ -89,6 +89,9 @@ export interface QueueItem extends VideoInfo {
   votes: string[];
 }
 
+export const PLAYBACK_RATES = [1, 1.5, 2] as const;
+export type PlaybackRate = (typeof PLAYBACK_RATES)[number];
+
 export interface PlaybackState {
   video: VideoInfo | null;
   playing: boolean;
@@ -98,6 +101,8 @@ export interface PlaybackState {
   updatedAt: number;
   /** Increments every time a new video is loaded. */
   loadId: number;
+  /** Host-controlled playback speed (defaults to 1). */
+  playbackRate?: PlaybackRate;
   /**
    * True once any client has detected that this video is a live stream. Live streams
    * play at the live edge instead of a shared position.
@@ -250,6 +255,7 @@ export interface ClientToServerEvents {
   "player:play": (p: { position: number }) => void;
   "player:pause": (p: { position: number }) => void;
   "player:seek": (p: { position: number }) => void;
+  "player:rate": (p: { rate: PlaybackRate }) => void;
   "player:ended": (p: { loadId: number }) => void;
   "player:live": (p: { loadId: number }) => void;
   "queue:add": (p: { url: string }, ack: Ack) => void;
@@ -369,7 +375,7 @@ export function parseMediaUrl(input: string): MediaRef | null {
 /** Expected playback position (seconds) at a given server time. */
 export function expectedPosition(p: PlaybackState, serverNow: number): number {
   if (!p.playing) return p.position;
-  return p.position + Math.max(0, serverNow - p.updatedAt) / 1000;
+  return p.position + (Math.max(0, serverNow - p.updatedAt) / 1000) * (p.playbackRate ?? 1);
 }
 
 export function canControl(role: Role, mode: ControlMode): boolean {

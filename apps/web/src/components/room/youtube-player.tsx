@@ -1,7 +1,7 @@
 "use client";
 
 import { report } from "@/lib/report";
-import { expectedPosition, type PlaybackState } from "@watchalong/shared";
+import { expectedPosition, PLAYBACK_RATES, type PlaybackRate, type PlaybackState } from "@watchalong/shared";
 import {
   LoaderCircle,
   Lock,
@@ -55,8 +55,6 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
-const PLAYBACK_RATES = [1, 1.5, 2] as const;
-type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
 /** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
 const LAYOUT_W = 3840;
@@ -95,9 +93,11 @@ export interface PlayerProps {
   playback: PlaybackState;
   serverNow: () => number;
   canControl: boolean;
+  isHost?: boolean;
   onPlay: (position: number) => void;
   onPause: (position: number) => void;
   onSeek: (position: number) => void;
+  onRate?: (rate: PlaybackRate) => void;
   onEnded: (loadId: number) => void;
   /** Report that the current video turned out to be a live stream. */
   onLive: (loadId: number) => void;
@@ -109,9 +109,11 @@ export function YouTubePlayer({
   playback,
   serverNow,
   canControl,
+  isHost = false,
   onPlay,
   onPause,
   onSeek,
+  onRate,
   onEnded,
   onLive,
   onSkip,
@@ -149,8 +151,8 @@ export function YouTubePlayer({
   const [ytState, setYtState] = useState<number>(PS.UNSTARTED);
   const [captions, setCaptions] = useState(false);
   const captionsRef = useRef(false);
-  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
-  const playbackRateRef = useRef<PlaybackRate>(1);
+  const playbackRate: PlaybackRate = playback.playbackRate ?? 1;
+  const playbackRateRef = useRef<PlaybackRate>(playbackRate);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<string | null>(null);
   /** The player's layout box, scaled down to fit (see the ResizeObserver below). */
@@ -178,6 +180,7 @@ export function YouTubePlayer({
     endedRef.current = onEnded;
     liveCbRef.current = onLive;
     isLiveRef.current = isLive;
+    playbackRateRef.current = playback.playbackRate ?? 1;
   });
 
   /** Mark this video as live, tell the room once, and jump to the live edge once per video. */
@@ -311,6 +314,12 @@ export function YouTubePlayer({
     }
 
     const target = expectedPosition(pb, serverNow());
+    const targetRate = pb.live ? 1 : (pb.playbackRate ?? 1);
+    try {
+      if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
+    } catch {
+      /* ignore */
+    }
 
     if (loadedRef.current !== pb.loadId) {
       loadedRef.current = pb.loadId;
@@ -364,7 +373,7 @@ export function YouTubePlayer({
           playAttemptRef.current = Date.now();
         }
       }
-      if (!live && !nearEnd && canSeek && playbackRateRef.current === 1 && Math.abs(current - target) > DRIFT_PLAYING) {
+      if (!live && !nearEnd && canSeek && Math.abs(current - target) > DRIFT_PLAYING) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
@@ -381,7 +390,7 @@ export function YouTubePlayer({
     } else {
       playAttemptRef.current = null;
       if (state === PS.PLAYING || state === PS.BUFFERING) p.pauseVideo();
-      if (!live && canSeek && playbackRateRef.current === 1 && Math.abs(current - target) > DRIFT_PAUSED) {
+      if (!live && canSeek && Math.abs(current - target) > DRIFT_PAUSED) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
@@ -698,7 +707,7 @@ export function YouTubePlayer({
                     <TooltipContent>Plays in HD whenever your connection allows</TooltipContent>
                   </Tooltip>
                 )}
-                {!isLive && (
+                {!isLive && isHost && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
@@ -707,12 +716,12 @@ export function YouTubePlayer({
                           const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
                           const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
                           playbackRateRef.current = next;
-                          setPlaybackRate(next);
                           try {
                             playerRef.current?.setPlaybackRate?.(next);
                           } catch {
                             /* ignore */
                           }
+                          onRate?.(next);
                         }}
                         aria-label={`Playback speed ${playbackRate}x`}
                         className={cn(glassBtn, "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums")}
@@ -722,6 +731,11 @@ export function YouTubePlayer({
                     </TooltipTrigger>
                     <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
                   </Tooltip>
+                )}
+                {!isLive && !isHost && playbackRate !== 1 && (
+                  <span className="mr-1 inline-flex h-5 items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
+                    {playbackRate}x
+                  </span>
                 )}
                 <Tooltip>
                   <TooltipTrigger asChild>

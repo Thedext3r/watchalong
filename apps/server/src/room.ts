@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type ControlMode,
   type Member,
+  type PlaybackRate,
   type PlaybackState,
   type QueueItem,
   type Role,
@@ -455,6 +456,15 @@ export class Room {
     this.requireControl(actorId);
     if (!this.playback.video) return;
     this.playback = { ...this.playback, position: this.clampPos(position), updatedAt: Date.now() };
+  }
+
+  setRate(actorId: string, rate: PlaybackRate) {
+    const m = this.requireMember(actorId);
+    if (m.role !== "host") throw new RoomError("Only the host can change playback speed.");
+    if (!this.playback.video || this.playback.live) return;
+    const now = Date.now();
+    const pos = this.clampPos(expectedPosition(this.playback, now));
+    this.playback = { ...this.playback, position: pos, updatedAt: now, playbackRate: rate };
   }
 
   /**
