@@ -475,7 +475,7 @@ export class Room {
 
   setRate(actorId: string, rate: PlaybackRate) {
     this.requireHost(actorId);
-    if (!this.playback.video || this.playback.live) return;
+    if (!this.playback.video) return;
     const now = Date.now();
     const pos = this.clampPos(expectedPosition(this.playback, now));
     this.playback = { ...this.playback, position: pos, updatedAt: now, playbackRate: rate };

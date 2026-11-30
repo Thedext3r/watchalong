@@ -284,7 +284,7 @@ export function YouTubePlayer({
               const data = (p as unknown as { getVideoData?: () => { isLive?: boolean } })?.getVideoData?.();
               if (data?.isLive || pbRef.current.live) goLive(p);
               applyCaptions(p, captionsRef.current);
-              const wantRate = pbRef.current.live ? 1 : playbackRateRef.current;
+              const wantRate = playbackRateRef.current;
               try {
                 if (p?.getPlaybackRate?.() !== wantRate) p?.setPlaybackRate?.(wantRate);
               } catch {
@@ -361,7 +361,7 @@ export function YouTubePlayer({
     }
 
     const target = expectedPosition(pb, serverNow());
-    const targetRate = pb.live ? 1 : (pb.playbackRate ?? 1);
+    const targetRate = pb.playbackRate ?? 1;
 
     if (loadedRef.current !== pb.loadId) {
       loadedRef.current = pb.loadId;
@@ -408,12 +408,10 @@ export function YouTubePlayer({
         appliedCaptionsRef.current = wantCaptions;
         applyCaptions(p, wantCaptions);
       }
-      if (!live) {
-        try {
-          if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
-        } catch {
-          /* ignore */
-        }
+      try {
+        if (p.getPlaybackRate?.() !== targetRate) p.setPlaybackRate?.(targetRate);
+      } catch {
+        /* ignore */
       }
     }
 
@@ -432,13 +430,13 @@ export function YouTubePlayer({
           playAttemptRef.current = Date.now();
         }
       }
-      if (!live && !nearEnd && canSeek && Math.abs(current - target) > driftLimit) {
+      if ((!live || pb.position > 0) && !nearEnd && canSeek && Math.abs(current - target) > driftLimit) {
         p.seekTo(target, true);
         lastSeekRef.current = Date.now();
       }
-      // Live: everyone watches near the live edge, so pull back anyone who fell behind.
+      // Live at live-edge (no manual seek): everyone watches near the live edge, so pull back anyone who fell behind.
       // Seeking to the reported duration lands on the real edge (YouTube clamps it).
-      if (live && canSeek && state === PS.PLAYING && dur > 0) {
+      if (live && pb.position === 0 && canSeek && state === PS.PLAYING && dur > 0) {
         const gap = dur - current;
         if (gap < liveGapRef.current) liveGapRef.current = gap;
         if (gap - liveGapRef.current > LIVE_BEHIND_MAX) {
@@ -506,10 +504,14 @@ export function YouTubePlayer({
 
   const seekTo = useCallback(
     (pos: number) => {
-      if (!canControl || isLive) return;
-      const clamped = Math.max(0, duration ? Math.min(pos, duration - 0.5) : pos);
+      if (!canControl) return;
+      const maxPos = isLive ? duration : Math.max(0, duration - 0.5);
+      const clamped = Math.max(0, duration ? Math.min(pos, maxPos) : pos);
       playerRef.current?.seekTo(clamped, true);
       lastSeekRef.current = Date.now();
+      if (isLive && duration > 0) {
+        liveGapRef.current = Math.max(0, duration - clamped);
+      }
       setTime(clamped);
       onSeek(clamped);
     },
@@ -650,7 +652,7 @@ export function YouTubePlayer({
               showControls && !error ? "opacity-100" : "opacity-0",
             )}
           >
-            {canControl && !isLive && (
+            {canControl && (
               <button
                 type="button"
                 aria-label="Back 10 seconds"
@@ -673,7 +675,7 @@ export function YouTubePlayer({
             >
               {playback.playing ? <Pause className="size-7 fill-current" /> : <Play className="ml-1 size-7 fill-current" />}
             </button>
-            {canControl && !isLive && (
+            {canControl && (
               <button
                 type="button"
                 aria-label="Forward 10 seconds"
@@ -749,7 +751,7 @@ export function YouTubePlayer({
                   <Lock className="size-3" /> Host has the remote
                 </span>
               )}
-              {canControl && !isLive && (
+              {canControl && (
                 <div className="ml-1 flex items-center gap-0.5">
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -796,7 +798,7 @@ export function YouTubePlayer({
                     <TooltipContent>Plays in HD whenever your connection allows</TooltipContent>
                   </Tooltip>
                 )}
-                {!isLive && isHost && (
+                {isHost && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
@@ -822,7 +824,7 @@ export function YouTubePlayer({
                     <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
                   </Tooltip>
                 )}
-                {!isLive && !isHost && playbackRate !== 1 && (
+                {!isHost && playbackRate !== 1 && (
                   <span className="mr-1 inline-flex h-5 items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
                     {playbackRate}x
                   </span>
