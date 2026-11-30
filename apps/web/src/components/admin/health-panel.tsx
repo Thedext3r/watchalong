@@ -15,7 +15,7 @@ export function PeaksRow({ insights }: { insights: AdminInsights }) {
     { label: "Peak since restart", p: insights.peaks.sinceStart },
   ];
   return (
-    <section className="grid gap-3 sm:grid-cols-2">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {tiles.map(({ label, p }) => (
         <div key={label} className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
           <div className="flex items-center justify-between text-xs text-label-secondary">
@@ -49,7 +49,7 @@ function LineChart({ title, unit, data, pick, note }: { title: string; unit: str
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
-      <div className="mb-2 flex items-baseline justify-between gap-2">
+      <div className="mb-2 flex min-w-0 items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
         <span className="text-xs text-label-secondary tabular-nums">
           {h ? `${pick(h)} ${unit} · ${time(h.t)}` : latest !== undefined ? `now ${latest} ${unit}` : ""}
@@ -84,7 +84,7 @@ function LineChart({ title, unit, data, pick, note }: { title: string; unit: str
           )}
         </svg>
       )}
-      <div className="mt-1 flex justify-between text-[10px] text-label-secondary tabular-nums">
+      <div className="mt-1 flex justify-between gap-2 text-[10px] text-label-secondary tabular-nums [&>span]:min-w-0 [&>span]:truncate">
         <span>{data[0] ? time(data[0].t) : ""}</span>
         {note && <span>{note}</span>}
         <span>{data.at(-1) ? time(data.at(-1)!.t) : ""}</span>
@@ -98,29 +98,29 @@ const RESTART_TEXT = { start: "Server started", stop: "Server stopped (redeploy 
 export function HealthPanel({ insights }: { insights: AdminInsights }) {
   const h = insights.health;
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <LineChart title="People in rooms" unit="people" data={h} pick={(s) => s.inRooms} />
         <LineChart title="Memory" unit="MB" data={h} pick={(s) => s.rssMb} note="Free plan limit: 512 MB" />
         <LineChart title="Slowest response" unit="ms" data={h} pick={(s) => s.lagMaxMs} note="Over 1000 ms feels laggy" />
       </div>
       <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight">Restart history</h2>
           {!insights.restartsSaved && <span className="text-[11px] text-label-secondary">Only since the last restart. Set up Upstash to keep history.</span>}
         </div>
         {insights.restarts.length === 0 ? (
           <p className="py-6 text-center text-xs text-label-secondary">Nothing yet.</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid grid-cols-1 gap-1">
             {insights.restarts.map((r, i) => {
               const Icon = r.kind === "crash" ? TriangleAlert : r.kind === "stop" ? Power : RotateCcw;
               return (
                 <li key={`${r.at}-${i}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-xs hover:bg-fill">
                   <Icon className={cn("size-3.5 shrink-0", r.kind === "crash" ? "text-destructive" : "text-label-secondary")} />
-                  <span className="w-32 shrink-0 font-mono text-[11px] text-label-secondary">{dateTime(r.at)}</span>
-                  <span className={cn(r.kind === "crash" && "text-destructive")}>{RESTART_TEXT[r.kind]}</span>
-                  {r.detail && <span className="truncate text-label-secondary">· {r.detail}</span>}
+                  <span className="w-28 shrink-0 font-mono text-[11px] text-label-secondary">{dateTime(r.at)}</span>
+                  <span className={cn("shrink-0", r.kind === "crash" && "text-destructive")}>{RESTART_TEXT[r.kind]}</span>
+                  {r.detail && <span className="min-w-0 truncate text-label-secondary">· {r.detail}</span>}
                 </li>
               );
             })}

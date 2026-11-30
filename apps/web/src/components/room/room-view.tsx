@@ -568,7 +568,7 @@ function JoinScreen({
           {r ? (
             <>
               <p className="text-[15px] text-muted-foreground">You&apos;re invited to</p>
-              <h1 className="text-display mt-1 text-3xl text-balance">{r.name}</h1>
+              <h1 className="text-display mt-1 text-3xl text-balance [overflow-wrap:anywhere]">{r.name}</h1>
               <p className="mt-2 text-[15px] text-muted-foreground">
                 {r.memberCount === 0
                   ? "No one's here yet. You'll be the host."

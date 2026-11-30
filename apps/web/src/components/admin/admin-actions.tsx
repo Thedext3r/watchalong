@@ -113,7 +113,7 @@ export function RoomActions({ password, room, onChanged }: { password: string; r
         </PopoverTrigger>
         <PopoverContent align="end" className="w-72 p-2">
           <p className="px-2 pt-1 pb-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase">In {room.name}</p>
-          <div className="scrollbar-thin grid max-h-72 gap-0.5 overflow-y-auto">
+          <div className="scrollbar-thin grid max-h-72 grid-cols-1 gap-0.5 overflow-y-auto">
             {members.map((m) => (
               <div key={m.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-fill">
                 <span className={cn("size-1.5 shrink-0 rounded-full", m.online ? "bg-system-green" : "bg-label-secondary/40")} />
