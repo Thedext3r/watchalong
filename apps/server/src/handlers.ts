@@ -18,11 +18,22 @@ export type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<strin
 type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
 /** How long a disconnected member keeps their seat (and role) before being removed. */
-const RECONNECT_GRACE_MS = 20_000;
+// Long enough for a locked phone, a tunnel or a Wi-Fi/mobile switch: the member keeps
+// their seat and role (mod, speaker) and nobody sees "left" and "joined" spam.
+const RECONNECT_GRACE_MS = 2 * 60_000;
 const SLOW_DOWN = "Slow down a little.";
 
 /** Frequent or private events whose successes aren't logged (failures always are). */
-const QUIET_EVENTS = new Set(["chat:send", "chat:typing", "chat:tapback", "reaction:send", "voice:signal"]);
+const QUIET_EVENTS = new Set([
+  "chat:send",
+  "chat:typing",
+  "chat:tapback",
+  "reaction:send",
+  "voice:signal",
+  // These log their own, more detailed line on success.
+  "room:join",
+  "player:load",
+]);
 
 const limits = {
   chat: new RateLimiter(8, 1),
@@ -536,7 +547,8 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     socket.on("disconnect", (reason) => {
       // "transport close" = tab closed or network dropped, "ping timeout" = connection went
       // silent (phone sleep, bad network), "server shutting down" = restart/redeploy.
-      const unexpected = reason === "ping timeout" || reason === "transport error";
+      // Only worth a warning when someone was actually in a room.
+      const unexpected = (reason === "ping timeout" || reason === "transport error") && !!socket.data.roomId;
       (unexpected ? logWarn : logInfo)("socket.disconnect", {
         sid: socket.id,
         reason,

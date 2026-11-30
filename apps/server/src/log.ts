@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { describe } from "./describe.js";
 import { errorLogs } from "./error-log.js";
 
 /**
@@ -15,6 +16,8 @@ export interface LogEvent {
   ts: number;
   level: Level;
   event: string;
+  /** Plain-English sentence describing what happened. */
+  summary: string;
   [field: string]: unknown;
 }
 
@@ -33,7 +36,8 @@ function errInfo(err: unknown) {
 }
 
 export function log(level: Level, event: string, fields: Record<string, unknown> = {}, err?: unknown) {
-  const entry: LogEvent = { ts: Date.now(), level, event, ...fields, ...errInfo(err) };
+  const raw = { ...fields, ...errInfo(err) };
+  const entry: LogEvent = { ts: Date.now(), level, event, summary: describe(event, raw), ...raw };
   recent.unshift(entry);
   if (recent.length > RECENT_MAX) recent.length = RECENT_MAX;
   let line: string;
@@ -44,11 +48,11 @@ export function log(level: Level, event: string, fields: Record<string, unknown>
   }
   (level === "info" ? console.log : level === "warn" ? console.warn : console.error)(line);
   if (level !== "info") {
-    const { ts: _t, level: _l, event: _e, stack, error, ...rest } = entry;
+    const { ts: _t, level: _l, event: _e, summary, stack, ...rest } = entry;
     const detail = [Object.keys(rest).length ? JSON.stringify(rest) : "", typeof stack === "string" ? stack : ""]
       .filter(Boolean)
       .join("\n");
-    errorLogs.record(event, error ?? event, detail || undefined, level);
+    errorLogs.record(event, summary, detail || undefined, level);
   }
 }
 

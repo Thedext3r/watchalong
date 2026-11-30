@@ -88,6 +88,8 @@ export interface AdminEvent {
   ts: number;
   level: "info" | "warn" | "error";
   event: string;
+  /** Plain-English sentence (older servers don't send it). */
+  summary?: string;
   [field: string]: unknown;
 }
 

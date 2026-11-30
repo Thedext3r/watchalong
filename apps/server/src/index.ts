@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseMediaUrl } from "@watchalong/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
@@ -255,8 +256,11 @@ const http = createServer(async (req, res) => {
 
 const io: IO = new Server(http, {
   cors: { origin: ORIGINS, methods: ["GET", "POST"] },
-  pingInterval: 20_000,
-  pingTimeout: 20_000,
+  // A member is dropped after pingInterval + pingTimeout of silence (85s). Generous, so
+  // short network blips and phones switching Wi-Fi/mobile data don't kick anyone;
+  // the app reconnects at once by itself when it notices (see use-room.ts).
+  pingInterval: 25_000,
+  pingTimeout: 60_000,
   maxHttpBufferSize: 16 * 1024,
 });
 
@@ -295,11 +299,28 @@ http.listen(PORT, () => {
   });
 });
 
+// Server freezes: if the event loop is blocked (CPU starved on the free plan, a slow
+// handler), every connection stalls at once. Catch it as it happens...
+let lastTick = Date.now();
+setInterval(() => {
+  const late = Date.now() - lastTick - 1000;
+  if (late > 2000) logWarn("server.stall", { ms: late, rooms: rooms.size, sockets: io.engine.clientsCount });
+  lastTick = Date.now();
+}, 1000).unref();
+// ...and summarize how responsive it was in each heartbeat.
+const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+loopDelay.enable();
+
 // Heartbeat: load and memory every 5 minutes, so slowdowns and leaks show up in the logs.
 setInterval(() => {
   const mem = process.memoryUsage();
   const rssMb = Math.round(mem.rss / 1048576);
-  (rssMb > 400 ? logWarn : logInfo)("server.heartbeat", {
+  const lagP99 = Math.round(loopDelay.percentile(99) / 1e6);
+  const lagMax = Math.round(loopDelay.max / 1e6);
+  loopDelay.reset();
+  (rssMb > 400 || lagMax > 1000 ? logWarn : logInfo)("server.heartbeat", {
+    lagP99Ms: lagP99,
+    lagMaxMs: lagMax,
     rssMb,
     heapMb: Math.round(mem.heapUsed / 1048576),
     rooms: rooms.size,

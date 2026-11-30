@@ -250,6 +250,9 @@ export function useRoom(roomId: string) {
     const socket: TypedSocket = io(SERVER_URL, {
       auth: { clientKey: getClientKey() },
       transports: ["websocket", "polling"],
+      // Some networks (offices, schools, some mobile carriers) block WebSockets.
+      // Without this, those people could never connect; with it, they fall back to polling.
+      tryAllTransports: true,
       reconnectionDelayMax: 5000,
     });
     socketRef.current = socket;
@@ -262,9 +265,14 @@ export function useRoom(roomId: string) {
         report("disconnected", pendingDisconnectRef.current.split(" after")[0], { detail: pendingDisconnectRef.current });
         pendingDisconnectRef.current = null;
       }
-      await syncClock(socket);
-      // Transparent rejoin after a network blip or server restart.
-      if (credsRef.current) await rejoin(socket);
+      if (credsRef.current) {
+        // Transparent rejoin after a network blip or server restart: get back into the
+        // room first (the last clock estimate is still good), then refresh the clock.
+        await rejoin(socket);
+        void syncClock(socket);
+      } else {
+        await syncClock(socket);
+      }
     });
     socket.on("disconnect", (reason) => {
       setConnected(false);
@@ -272,7 +280,7 @@ export function useRoom(roomId: string) {
         setStatus("reconnecting");
         downSinceRef.current = Date.now();
         // Sent once we're back online (a beacon can't get out while the network is down).
-        pendingDisconnectRef.current = `${reason} after ${Math.round((Date.now() - connectedAtRef.current) / 1000)}s connected; ${netInfo()}`;
+        if (!pendingDisconnectRef.current) pendingDisconnectRef.current = `${reason} after ${Math.round((Date.now() - connectedAtRef.current) / 1000)}s connected; ${netInfo()}`;
       }
     });
     socket.on("connect_error", (err) => {
@@ -334,8 +342,44 @@ export function useRoom(roomId: string) {
 
     const resync = setInterval(() => socket.connected && syncClock(socket), 60_000);
 
+    // Phones pause pages in the background, and the connection often dies without the
+    // app noticing for a minute or more. When the page comes back (or the network
+    // does), check the connection right away and reconnect at once if it's dead.
+    let hiddenAt = 0;
+    const checkConnection = async (why: string) => {
+      if (!credsRef.current) return;
+      const alive =
+        socket.connected &&
+        (await socket
+          .timeout(3000)
+          .emitWithAck("time:sync")
+          .then(() => true)
+          .catch(() => false));
+      if (alive) return;
+      pendingDisconnectRef.current ??= `dead connection found on ${why}; ${netInfo()}`;
+      report("info.resume_reconnect", `Reconnecting right away after ${why}`, { detail: netInfo() });
+      socket.disconnect();
+      socket.connect();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 5000) void checkConnection(`${Math.round((Date.now() - hiddenAt) / 1000)}s in the background`);
+    };
+    const onOnline = () => void checkConnection("the network came back");
+    // Closing the tab or leaving the site: leave right away, so the seat isn't held for
+    // the 2-minute grace meant for phones that only went to sleep.
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (!e.persisted && credsRef.current) socket.emit("room:leave");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+
     return () => {
       clearInterval(resync);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
       if (credsRef.current) socket.emit("room:leave");
       socket.removeAllListeners();
       socket.disconnect();
