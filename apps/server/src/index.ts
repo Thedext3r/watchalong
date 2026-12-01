@@ -31,7 +31,7 @@ const store = createStore();
 const traffic = new TrafficTracker();
 const rooms = new RoomManager({
   maxRooms: Number(process.env.MAX_ROOMS) || 500,
-  emptyTtlMs: 10 * 60_000,
+  emptyTtlMs: 60_000,
   store,
 });
 const createLimiter = new RateLimiter(5, 5 / 60);
