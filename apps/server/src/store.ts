@@ -23,6 +23,7 @@ export interface RoomStore {
   /** Optional small append-only log (newest first), used for the admin's restart history. */
   pushLog?(key: string, value: string, keep: number): Promise<void>;
   listLog?(key: string, count: number): Promise<string[]>;
+  ping?(): Promise<number | null>;
 }
 
 /** Default: nothing survives a restart. Fine for instant rooms. */
@@ -77,6 +78,16 @@ export class UpstashStore implements RoomStore {
 
   async listLog(key: string, count: number): Promise<string[]> {
     return this.cmd<string[]>("LRANGE", key, 0, count - 1);
+  }
+
+  async ping(): Promise<number | null> {
+    const start = Date.now();
+    try {
+      await this.cmd("PING");
+      return Date.now() - start;
+    } catch {
+      return null;
+    }
   }
 
   async loadAll(): Promise<RoomRecord[]> {

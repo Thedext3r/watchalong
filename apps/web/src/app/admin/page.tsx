@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
   Globe,
   Lock,
   Radio,
@@ -19,6 +20,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BroadcastButton, RoomActions } from "@/components/admin/admin-actions";
 import { AudiencePanel } from "@/components/admin/audience-panel";
 import { HealthPanel, PeaksRow } from "@/components/admin/health-panel";
+import { ModerationPanel } from "@/components/admin/moderation-panel";
+import { PlatformVoicePanel } from "@/components/admin/platform-voice-panel";
+import { RoomInspectorDrawer } from "@/components/admin/room-inspector";
 import { WorldTrafficMap } from "@/components/admin/world-traffic-map";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -49,6 +53,7 @@ export default function AdminPage() {
   const [view, setView] = useState<"overview" | "rooms" | "audience" | "health" | "activity" | "logs">("overview");
   const [eventLevel, setEventLevel] = useState<"all" | "problems">("all");
   const [eventQuery, setEventQuery] = useState("");
+  const [inspectedRoomId, setInspectedRoomId] = useState<string | null>(null);
 
   const loadStats = useCallback(async (pw: string, silent = false) => {
     if (!silent) setLoading(true);
@@ -304,6 +309,7 @@ export default function AdminPage() {
         {stats.insights && <PeaksRow insights={stats.insights} />}
 
         <WorldTrafficMap locations={stats.traffic.locations} />
+        <PlatformVoicePanel stats={stats} />
         </>
         )}
 
@@ -314,6 +320,7 @@ export default function AdminPage() {
 
         {/* Rooms Table */}
         {view === "rooms" && (
+        <>
         <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -426,7 +433,18 @@ export default function AdminPage() {
                           {r.nowPlaying ? r.nowPlaying.title : "—"}
                         </td>
                         <td className="py-2.5 pl-2">
-                          <RoomActions password={password} room={r} onChanged={() => void loadStats(password, true)} />
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              title="Inspect room (members, queue, chat)"
+                              onClick={() => setInspectedRoomId(r.id)}
+                            >
+                              <Eye className="size-3.5" />
+                            </Button>
+                            <RoomActions password={password} room={r} onChanged={() => void loadStats(password, true)} />
+                          </div>
                         </td>
                       </tr>
                     );
@@ -436,6 +454,12 @@ export default function AdminPage() {
             </div>
           )}
         </section>
+        <ModerationPanel
+          password={password}
+          moderation={stats.moderation}
+          onChanged={() => void loadStats(password, true)}
+        />
+        </>
         )}
 
         {/* Error Logs */}
@@ -565,6 +589,12 @@ export default function AdminPage() {
         </section>
         )}
       </div>
+      <RoomInspectorDrawer
+        password={password}
+        roomId={inspectedRoomId}
+        onClose={() => setInspectedRoomId(null)}
+        onChanged={() => void loadStats(password, true)}
+      />
     </main>
   );
 }

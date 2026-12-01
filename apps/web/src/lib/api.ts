@@ -1,4 +1,4 @@
-import type { Member, RoomSummary, Visibility } from "@watchalong/shared";
+import type { ChatMessage, Member, PlaybackState, QueueItem, RoomSummary, Visibility } from "@watchalong/shared";
 import { SERVER_URL } from "./config";
 import { getClientKey } from "./identity";
 
@@ -85,6 +85,29 @@ export interface AdminStats {
   events?: AdminEvent[];
   memory?: { rssMb: number; heapMb: number };
   insights?: AdminInsights;
+  breakdown?: {
+    platforms: { youtube: number; gdrive: number; twitch: number; kick: number };
+    voice: { activeVoiceRooms: number; totalVoiceParticipants: number };
+  };
+  resources?: {
+    rssMb: number;
+    heapUsedMb: number;
+    heapTotalMb: number;
+    activeDriveStreams: number;
+    redisLatencyMs: number | null;
+  };
+  moderation?: {
+    maintenanceMode: boolean;
+    bannedIps: { ip: string; reason: string; bannedAt: number; expiresAt: number | null }[];
+  };
+}
+
+export interface AdminRoomDetail {
+  room: RoomSummary;
+  members: Member[];
+  queue: QueueItem[];
+  messages: ChatMessage[];
+  playback: PlaybackState;
 }
 
 export interface AdminDeviceRow {
@@ -182,5 +205,32 @@ export const api = {
     request<{ ok: boolean }>("/api/admin/errors/clear", {
       method: "POST",
       headers: { "X-Admin-Password": password },
+    }),
+  inspectAdminRoom: (password: string, roomId: string) =>
+    request<AdminRoomDetail>(`/api/admin/rooms/${encodeURIComponent(roomId)}`, {
+      headers: { "X-Admin-Password": password },
+    }),
+  clearAdminRoomQueue: (password: string, roomId: string) =>
+    request<{ ok: boolean }>(`/api/admin/rooms/${encodeURIComponent(roomId)}/clear-queue`, {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+    }),
+  banIp: (password: string, ip: string, reason?: string, durationMinutes?: number | null) =>
+    request<{ ok: boolean }>("/api/admin/moderation/ban", {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ ip, reason, durationMinutes }),
+    }),
+  unbanIp: (password: string, ip: string) =>
+    request<{ ok: boolean }>("/api/admin/moderation/unban", {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ ip }),
+    }),
+  setMaintenanceMode: (password: string, enabled: boolean) =>
+    request<{ ok: boolean; maintenanceMode: boolean }>("/api/admin/moderation/maintenance", {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ enabled }),
     }),
 };

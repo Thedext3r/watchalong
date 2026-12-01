@@ -1,17 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseMediaUrl } from "@watchalong/shared";
+import { LIMITS, ROOM_CODE_RE, SCHEDULE_MAX_DAYS, parseMediaUrl, providerOf } from "@watchalong/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { registerHandlers, type IO } from "./handlers.js";
 import { RoomManager } from "./manager.js";
 import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
-import { handleDriveStream } from "./drive.js";
+import { getActiveDriveStreams, handleDriveStream } from "./drive.js";
 import { errorLogs } from "./error-log.js";
 import { deviceProblem, insightsSnapshot, loadRestarts, recordHealth, recordRestart } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
+import { moderation } from "./moderation.js";
 import { TrafficTracker } from "./traffic.js";
 import { RateLimiter, cleanText } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
@@ -175,6 +176,25 @@ const http = createServer(async (req, res) => {
       const upcomingRooms = allRooms.filter((r) => r.upcoming).length;
       const totalMembersOnline = allRooms.reduce((sum, r) => sum + r.memberCount, 0);
       const trafficSummary = traffic.getSummary();
+      const platforms = { youtube: 0, gdrive: 0, twitch: 0, kick: 0 };
+      let activeVoiceRooms = 0;
+      let totalVoiceParticipants = 0;
+      for (const rm of rooms.all()) {
+        const pb = rm.playbackView();
+        if (pb.video) {
+          platforms[providerOf(pb.video)] += 1;
+        }
+        for (const q of rm.queueView()) {
+          platforms[providerOf(q)] += 1;
+        }
+        const voiceCount = rm.publicMembers().filter((m) => m.inVoice).length;
+        if (voiceCount > 0) {
+          activeVoiceRooms += 1;
+          totalVoiceParticipants += voiceCount;
+        }
+      }
+      const mem = process.memoryUsage();
+      const redisLatencyMs = store.ping ? await store.ping() : null;
       return send(req, res, 200, {
         serverTime: Date.now(),
         uptime: Math.round(process.uptime()),
@@ -191,7 +211,19 @@ const http = createServer(async (req, res) => {
         traffic: trafficSummary,
         errors: errorLogs.list(),
         events: recentEvents().slice(0, 300),
-        memory: { rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576) },
+        memory: { rssMb: Math.round(mem.rss / 1048576), heapMb: Math.round(mem.heapUsed / 1048576) },
+        breakdown: {
+          platforms,
+          voice: { activeVoiceRooms, totalVoiceParticipants },
+        },
+        resources: {
+          rssMb: Math.round(mem.rss / 1048576),
+          heapUsedMb: Math.round(mem.heapUsed / 1048576),
+          heapTotalMb: Math.round(mem.heapTotal / 1048576),
+          activeDriveStreams: getActiveDriveStreams(),
+          redisLatencyMs,
+        },
+        moderation: moderation.snapshot(),
       });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/errors/clear") {
@@ -204,7 +236,20 @@ const http = createServer(async (req, res) => {
       return await handleDriveStream(driveMatch[1], req, res, corsHeaders(req));
     }
     // ----- admin actions -----
-    const adminRoom = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9]{4,16})\/(close|kick)$/);
+    const inspectRoom = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9]{4,16})$/);
+    if (req.method === "GET" && inspectRoom) {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const r = rooms.get(inspectRoom[1]);
+      if (!r) return send(req, res, 404, { error: "Room not found." });
+      return send(req, res, 200, {
+        room: r.summary(),
+        members: r.publicMembers(),
+        queue: r.queueView(),
+        messages: r.recentMessagesView(50),
+        playback: r.playbackView(),
+      });
+    }
+    const adminRoom = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9]{4,16})\/(close|kick|clear-queue)$/);
     if (req.method === "POST" && adminRoom) {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
       const body = z
@@ -213,11 +258,45 @@ const http = createServer(async (req, res) => {
       if (!body.success) return send(req, res, 400, { error: "Invalid request." });
       if (adminRoom[2] === "close") {
         admin.closeRoom(adminRoom[1], cleanText(body.data.reason ?? "", 200) || "This room was closed by the Syncd team.");
+      } else if (adminRoom[2] === "clear-queue") {
+        const r = rooms.get(adminRoom[1]);
+        if (!r) return send(req, res, 404, { error: "Room not found." });
+        r.adminClearQueue();
+        io.to(r.id).emit("room:queue", []);
       } else {
         if (!body.data.memberId) return send(req, res, 400, { error: "Pick someone to remove." });
         admin.kick(adminRoom[1], body.data.memberId);
       }
       return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/moderation/ban") {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const body = z
+        .object({
+          ip: z.string().min(3).max(64),
+          reason: z.string().max(200).optional(),
+          durationMinutes: z.number().int().positive().nullable().optional(),
+        })
+        .safeParse(await readJson(req));
+      if (!body.success) return send(req, res, 400, { error: "Invalid ban request." });
+      const ban = moderation.ban(body.data.ip, body.data.reason, body.data.durationMinutes);
+      logWarn("admin.ip_banned", { ip: ipTag(ban.ip), reason: ban.reason, durationMinutes: body.data.durationMinutes ?? null });
+      return send(req, res, 200, { ok: true, ban });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/moderation/unban") {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const body = z.object({ ip: z.string().min(3).max(64) }).safeParse(await readJson(req));
+      if (!body.success) return send(req, res, 400, { error: "Invalid IP." });
+      moderation.unban(body.data.ip);
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/moderation/maintenance") {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      const body = z.object({ enabled: z.boolean() }).safeParse(await readJson(req));
+      if (!body.success) return send(req, res, 400, { error: "Invalid request." });
+      moderation.maintenanceMode = body.data.enabled;
+      logWarn("admin.maintenance", { enabled: body.data.enabled });
+      return send(req, res, 200, { ok: true, maintenanceMode: moderation.maintenanceMode });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/broadcast") {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
@@ -233,8 +312,11 @@ const http = createServer(async (req, res) => {
       return room ? send(req, res, 200, { room: room.summary() }) : send(req, res, 404, { error: "Room not found." });
     }
     if (req.method === "POST" && url.pathname === "/api/rooms") {
-      if (!createLimiter.take(clientIp(req))) {
-        logWarn("room.create_rate_limited", { ip: ipTag(clientIp(req)) });
+      const reqIp = clientIp(req);
+      if (moderation.isBanned(reqIp)) return send(req, res, 403, { error: "Access temporarily restricted." });
+      if (moderation.maintenanceMode) return send(req, res, 503, { error: "Server is in maintenance mode. Please try again shortly." });
+      if (!createLimiter.take(reqIp)) {
+        logWarn("room.create_rate_limited", { ip: ipTag(reqIp) });
         return send(req, res, 429, { error: "Too many rooms created. Wait a minute." });
       }
       const body = createSchema.safeParse(await readJson(req));
@@ -298,6 +380,9 @@ const io: IO = new Server(http, {
 
 // Each browser sends a random, secret client key so a reconnect keeps its seat and role.
 io.use((socket, next) => {
+  const fwd = socket.handshake.headers["x-forwarded-for"];
+  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address || "unknown";
+  if (moderation.isBanned(ip)) return next(new Error("access restricted"));
   const key = socket.handshake.auth?.clientKey;
   if (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key)) return next(new Error("invalid client key"));
   socket.data.clientKey = key;
