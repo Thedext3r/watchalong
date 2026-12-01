@@ -238,7 +238,9 @@ const http = createServer(async (req, res) => {
     const resolveReport = url.pathname.match(/^\/api\/admin\/reports\/([a-z0-9-]+)\/resolve$/i);
     if (req.method === "POST" && resolveReport) {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
-      userReports.resolve(resolveReport[1]);
+      const body = z.object({ resolved: z.boolean().optional() }).safeParse(await readJson(req));
+      const resolved = body.success && body.data.resolved !== undefined ? body.data.resolved : true;
+      userReports.resolve(resolveReport[1], resolved);
       return send(req, res, 200, { ok: true });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/reports/clear") {

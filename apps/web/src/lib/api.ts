@@ -282,10 +282,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  resolveAdminReport: (password: string, reportId: string) =>
+  resolveAdminReport: (password: string, reportId: string, resolved = true) =>
     request<{ ok: boolean }>(`/api/admin/reports/${encodeURIComponent(reportId)}/resolve`, {
       method: "POST",
       headers: { "X-Admin-Password": password },
+      body: JSON.stringify({ resolved }),
     }),
   clearAdminReports: (password: string) =>
     request<{ ok: boolean }>("/api/admin/reports/clear", {
