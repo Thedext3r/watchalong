@@ -71,6 +71,10 @@ export class TrafficTracker {
   private activeSockets = new Map<string, ActiveSocket>();
   private visits = new Map<string, VisitRecord>();
 
+  async resolveIpGeo(rawIp: string): Promise<GeoLocation> {
+    return this.resolveGeo(rawIp);
+  }
+
   private async resolveGeo(rawIp: string): Promise<GeoLocation> {
     const ip = normalizeIp(rawIp);
     if (isPrivateIp(ip)) return LOCAL_GEO;
