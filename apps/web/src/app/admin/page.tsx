@@ -22,6 +22,7 @@ import { HealthPanel, PeaksRow } from "@/components/admin/health-panel";
 import { HistoryPanel } from "@/components/admin/history-panel";
 import { ModerationPanel } from "@/components/admin/moderation-panel";
 import { PlatformVoicePanel } from "@/components/admin/platform-voice-panel";
+import { ReportsPanel } from "@/components/admin/reports-panel";
 import { RoomInspectorDrawer } from "@/components/admin/room-inspector";
 import { WorldTrafficMap } from "@/components/admin/world-traffic-map";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ export default function AdminPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [clearingErrors, setClearingErrors] = useState(false);
-  const [view, setView] = useState<"overview" | "rooms" | "history" | "audience" | "health" | "activity" | "logs">("overview");
+  const [view, setView] = useState<"overview" | "rooms" | "history" | "reports" | "audience" | "health" | "activity" | "logs">("overview");
   const [eventLevel, setEventLevel] = useState<"all" | "problems">("all");
   const [eventQuery, setEventQuery] = useState("");
   const [inspectedRoomId, setInspectedRoomId] = useState<string | null>(null);
@@ -246,6 +247,15 @@ export default function AdminPage() {
             { value: "overview", label: "Overview" },
             { value: "rooms", label: `Rooms · ${stats.rooms.length}` },
             { value: "history", label: `History · ${stats.analytics?.totals.allTimeRooms ?? 0}` },
+            {
+              value: "reports",
+              label: "Reports",
+              badge: (stats.reports ?? []).filter((r) => !r.resolved).length ? (
+                <span className="rounded-full bg-destructive px-1.5 text-[10px] leading-4 font-semibold text-white">
+                  {(stats.reports ?? []).filter((r) => !r.resolved).length}
+                </span>
+              ) : undefined,
+            },
             { value: "audience", label: "Audience" },
             { value: "health", label: "Health" },
             { value: "activity", label: "Activity" },
@@ -304,6 +314,7 @@ export default function AdminPage() {
         )}
 
         {view === "history" && <HistoryPanel analytics={stats.analytics} />}
+        {view === "reports" && <ReportsPanel password={password} reports={stats.reports} onChanged={() => void loadStats(password, true)} />}
         {view === "audience" &&
           (stats.insights ? <AudiencePanel insights={stats.insights} /> : <p className="text-sm text-label-secondary">Update the server to see this.</p>)}
         {view === "health" &&
