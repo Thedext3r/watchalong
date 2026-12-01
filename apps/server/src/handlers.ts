@@ -627,10 +627,10 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   const sweepTimer = setInterval(() => {
     for (const id of rooms.sweep()) {
       roomHistory.recordRoomClosed(id);
-      logInfo("room.closed", { room: id, reason: "empty for 10 minutes", rooms: rooms.size });
+      logInfo("room.closed", { room: id, reason: "empty for 1 minute", rooms: rooms.size });
     }
     for (const l of Object.values(limits)) l.sweep();
-  }, 30_000);
+  }, 10_000);
 
   /** Disconnect a member's sockets from a room (after a kick or the room closing). */
   function detachSockets(roomId: string, socketIds: Iterable<string>, event: "kicked" | "closed", reason = "") {
