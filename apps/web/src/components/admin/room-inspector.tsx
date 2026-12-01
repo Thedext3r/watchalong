@@ -1,6 +1,6 @@
 "use client";
 
-import { ListMusic, MessageSquare, Mic, RefreshCw, Trash2, UserX, Users, X } from "lucide-react";
+import { Ban, ListMusic, MessageSquare, Mic, RefreshCw, Trash2, UserX, Users, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -105,23 +105,54 @@ export function RoomInspectorDrawer({
                   <div key={m.id} className="flex items-center justify-between rounded-xl bg-fill/60 px-3 py-2">
                     <div className="flex items-center gap-2">
                       <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} />
-                      <span className="font-medium text-foreground">{m.name}</span>
-                      <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] uppercase text-label-secondary">
-                        {m.role}
-                      </span>
-                      {m.inVoice && <Mic className="size-3 text-system-green" />}
-                      {!m.online && <span className="text-[10px] text-label-secondary">(offline)</span>}
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-foreground">{m.name}</span>
+                          <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] uppercase text-label-secondary">
+                            {m.role}
+                          </span>
+                          {m.inVoice && <Mic className="size-3 text-system-green" />}
+                          {!m.online && <span className="text-[10px] text-label-secondary">(offline)</span>}
+                        </div>
+                        {m.ip && <div className="font-mono text-[10px] text-label-secondary">{m.ip}</div>}
+                      </div>
                     </div>
                     {m.role !== "host" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => void handleKick(m.id, m.name)}
-                      >
-                        <UserX className="size-3.5 text-destructive" />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        {m.ip && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            title={`Ban IP ${m.ip} (1h)`}
+                            disabled={busy}
+                            onClick={() => {
+                              setBusy(true);
+                              void api
+                                .banIp(password, m.ip!, `Banned from ${detail?.room.name ?? roomId} (${m.name})`, 60)
+                                .then(() => api.adminKick(password, roomId, m.id).catch(() => {}))
+                                .then(() => {
+                                  toast.success(`Banned IP ${m.ip}`);
+                                  return load();
+                                })
+                                .then(() => onChanged())
+                                .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to ban IP"))
+                                .finally(() => setBusy(false));
+                            }}
+                          >
+                            <Ban className="size-3.5 text-system-orange" />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void handleKick(m.id, m.name)}
+                        >
+                          <UserX className="size-3.5 text-destructive" />
+                        </Button>
+                      </div>
                     )}
                   </div>
                 ))}

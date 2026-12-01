@@ -245,7 +245,7 @@ const http = createServer(async (req, res) => {
       if (!r) return send(req, res, 404, { error: "Room not found." });
       return send(req, res, 200, {
         room: r.summary(),
-        members: r.publicMembers(),
+        members: admin.members(r.id),
         queue: r.queueView(),
         messages: r.recentMessagesView(50),
         playback: r.playbackView(),

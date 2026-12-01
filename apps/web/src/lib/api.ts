@@ -34,9 +34,13 @@ export interface CreateRoomInput {
   videoUrl?: string;
 }
 
+export interface AdminMember extends Member {
+  ip?: string;
+}
+
 export interface AdminRoomSummary extends RoomSummary {
   /** Everyone in the room (older servers don't send it). */
-  members?: Member[];
+  members?: AdminMember[];
   upcoming: boolean;
   startedAt: number | null;
 }
@@ -132,7 +136,7 @@ export interface AdminAnalytics {
 
 export interface AdminRoomDetail {
   room: RoomSummary;
-  members: Member[];
+  members: AdminMember[];
   queue: QueueItem[];
   messages: ChatMessage[];
   playback: PlaybackState;
