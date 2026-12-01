@@ -10,6 +10,7 @@ import { RoomError } from "./room.js";
 import { createStore } from "./store.js";
 import { getActiveDriveStreams, handleDriveStream } from "./drive.js";
 import { errorLogs } from "./error-log.js";
+import { roomHistory } from "./history.js";
 import { deviceProblem, insightsSnapshot, loadRestarts, recordHealth, recordRestart } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
 import { moderation } from "./moderation.js";
@@ -224,6 +225,7 @@ const http = createServer(async (req, res) => {
           redisLatencyMs,
         },
         moderation: moderation.snapshot(),
+        analytics: roomHistory.snapshot(),
       });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/errors/clear") {
@@ -258,6 +260,7 @@ const http = createServer(async (req, res) => {
       if (!body.success) return send(req, res, 400, { error: "Invalid request." });
       if (adminRoom[2] === "close") {
         admin.closeRoom(adminRoom[1], cleanText(body.data.reason ?? "", 200) || "This room was closed by the Syncd team.");
+        roomHistory.recordRoomClosed(adminRoom[1]);
       } else if (adminRoom[2] === "clear-queue") {
         const r = rooms.get(adminRoom[1]);
         if (!r) return send(req, res, 404, { error: "Room not found." });
@@ -355,6 +358,21 @@ const http = createServer(async (req, res) => {
         ip: ipTag(clientIp(req)),
         rooms: rooms.size,
       });
+      roomHistory.recordRoomCreated({
+        id: room.id,
+        name: room.name,
+        visibility: room.visibility,
+        hasPassword: !!room.passwordHash,
+        region: "Resolving…",
+        countryCode: "??",
+        createdAt: room.createdAt,
+      });
+      void traffic.resolveIpGeo(reqIp).then((geo) => {
+        const label = geo.isLocal
+          ? "Localhost"
+          : [geo.city, geo.country].filter((s) => s && s !== "Unknown").join(", ") || "Unknown";
+        roomHistory.updateRoomRegion(room.id, label, geo.countryCode || "??");
+      });
       return send(req, res, 201, { id: room.id });
     }
     send(req, res, 404, { error: "Not found." });
@@ -406,6 +424,7 @@ const { stop, admin } = registerHandlers(io, rooms);
 
 await rooms.hydrate();
 await loadRestarts(store);
+await roomHistory.init(store);
 void recordRestart({ at: Date.now(), kind: "start", detail: process.env.RENDER_GIT_COMMIT?.slice(0, 7) });
 http.listen(PORT, () => {
   logInfo("server.start", {
@@ -472,6 +491,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     // will restore them from their side when they reconnect.
     logWarn("server.stop", { signal: sig, rooms: rooms.size, sockets: io.engine.clientsCount, uptime: Math.round(process.uptime()) });
     void recordRestart({ at: Date.now(), kind: "stop", detail: `${sig} after ${Math.round(process.uptime() / 60)} min` });
+    void roomHistory.flush();
     stop();
     io.close();
     http.close(() => process.exit(0));

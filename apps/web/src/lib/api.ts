@@ -100,6 +100,34 @@ export interface AdminStats {
     maintenanceMode: boolean;
     bannedIps: { ip: string; reason: string; bannedAt: number; expiresAt: number | null }[];
   };
+  analytics?: AdminAnalytics;
+}
+
+export interface AdminRoomHistoryEntry {
+  id: string;
+  name: string;
+  visibility: Visibility;
+  hasPassword: boolean;
+  region: string;
+  countryCode: string;
+  createdAt: number;
+  closedAt: number | null;
+  peakMembers: number;
+  members: { name: string; role: "host" | "mod" | "viewer"; joinedAt: number }[];
+  played: { title: string; provider: string; videoId: string; playedAt: number }[];
+}
+
+export interface AdminAnalytics {
+  totals: {
+    allTimeRooms: number;
+    allTimeJoins: number;
+    allTimePlays: number;
+    todayRooms: number;
+    todayJoins: number;
+    todayPlays: number;
+  };
+  regions: { region: string; countryCode: string; rooms: number; todayRooms: number }[];
+  rooms: AdminRoomHistoryEntry[];
 }
 
 export interface AdminRoomDetail {

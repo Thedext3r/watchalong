@@ -1,3 +1,5 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { ControlMode, VideoInfo, Visibility, VoiceMode } from "@watchalong/shared";
 
 /** The durable part of a room: everything needed to bring a scheduled party back after a restart. */
@@ -23,16 +25,38 @@ export interface RoomStore {
   /** Optional small append-only log (newest first), used for the admin's restart history. */
   pushLog?(key: string, value: string, keep: number): Promise<void>;
   listLog?(key: string, count: number): Promise<string[]>;
+  getJson?<T>(key: string): Promise<T | null>;
+  setJson?<T>(key: string, value: T): Promise<void>;
   ping?(): Promise<number | null>;
 }
 
-/** Default: nothing survives a restart. Fine for instant rooms. */
+/** Default: instant rooms stay in memory; admin JSON snapshots save to a local file. */
 export class MemoryStore implements RoomStore {
   readonly durable = false;
+  private dataDir = join(process.cwd(), ".data");
   async save() {}
   async delete() {}
   async loadAll() {
     return [];
+  }
+  async getJson<T>(key: string): Promise<T | null> {
+    try {
+      const safe = key.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const raw = await readFile(join(this.dataDir, `${safe}.json`), "utf8");
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+  async setJson<T>(key: string, value: T): Promise<void> {
+    try {
+      const safe = key.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const file = join(this.dataDir, `${safe}.json`);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, JSON.stringify(value), "utf8");
+    } catch {
+      /* ignore read-only fs */
+    }
   }
 }
 
@@ -78,6 +102,19 @@ export class UpstashStore implements RoomStore {
 
   async listLog(key: string, count: number): Promise<string[]> {
     return this.cmd<string[]>("LRANGE", key, 0, count - 1);
+  }
+
+  async getJson<T>(key: string): Promise<T | null> {
+    try {
+      const raw = await this.cmd<string | null>("GET", key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setJson<T>(key: string, value: T): Promise<void> {
+    await this.cmd("SET", key, JSON.stringify(value));
   }
 
   async ping(): Promise<number | null> {

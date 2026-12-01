@@ -14,12 +14,12 @@ import {
   Search,
   Shield,
   Trash2,
-  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BroadcastButton, RoomActions } from "@/components/admin/admin-actions";
 import { AudiencePanel } from "@/components/admin/audience-panel";
 import { HealthPanel, PeaksRow } from "@/components/admin/health-panel";
+import { HistoryPanel } from "@/components/admin/history-panel";
 import { ModerationPanel } from "@/components/admin/moderation-panel";
 import { PlatformVoicePanel } from "@/components/admin/platform-voice-panel";
 import { RoomInspectorDrawer } from "@/components/admin/room-inspector";
@@ -50,7 +50,7 @@ export default function AdminPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [clearingErrors, setClearingErrors] = useState(false);
-  const [view, setView] = useState<"overview" | "rooms" | "audience" | "health" | "activity" | "logs">("overview");
+  const [view, setView] = useState<"overview" | "rooms" | "history" | "audience" | "health" | "activity" | "logs">("overview");
   const [eventLevel, setEventLevel] = useState<"all" | "problems">("all");
   const [eventQuery, setEventQuery] = useState("");
   const [inspectedRoomId, setInspectedRoomId] = useState<string | null>(null);
@@ -245,6 +245,7 @@ export default function AdminPage() {
           items={[
             { value: "overview", label: "Overview" },
             { value: "rooms", label: `Rooms · ${stats.rooms.length}` },
+            { value: "history", label: `History · ${stats.analytics?.totals.allTimeRooms ?? 0}` },
             { value: "audience", label: "Audience" },
             { value: "health", label: "Health" },
             { value: "activity", label: "Activity" },
@@ -261,7 +262,7 @@ export default function AdminPage() {
         {view === "overview" && (
         <>
         {/* KPI Cards */}
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
             <div className="flex items-center justify-between text-xs text-label-secondary">
               <span>Live Rooms</span>
@@ -270,17 +271,6 @@ export default function AdminPage() {
             <div className="mt-2 text-2xl font-semibold tracking-tight">{stats.totals.liveRooms}</div>
             <div className="mt-1 text-[11px] text-label-secondary">
               {stats.totals.totalRooms} total · {stats.totals.upcomingRooms} scheduled
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-apple)]">
-            <div className="flex items-center justify-between text-xs text-label-secondary">
-              <span>People in Rooms</span>
-              <Users className="size-4 text-primary" />
-            </div>
-            <div className="mt-2 text-2xl font-semibold tracking-tight">{stats.totals.totalMembersOnline}</div>
-            <div className="mt-1 text-[11px] text-label-secondary">
-              {stats.totals.activeConnections} active socket connections
             </div>
           </div>
 
@@ -313,6 +303,7 @@ export default function AdminPage() {
         </>
         )}
 
+        {view === "history" && <HistoryPanel analytics={stats.analytics} />}
         {view === "audience" &&
           (stats.insights ? <AudiencePanel insights={stats.insights} /> : <p className="text-sm text-label-secondary">Update the server to see this.</p>)}
         {view === "health" &&

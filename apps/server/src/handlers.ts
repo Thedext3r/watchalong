@@ -1,6 +1,7 @@
 import { LIMITS, REACTIONS, ROOM_GONE, TAPBACKS, parseMediaUrl, type ClientToServerEvents, type ServerToClientEvents } from "@watchalong/shared";
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
+import { roomHistory } from "./history.js";
 import { deviceConnected, deviceDisconnected, recordLoad, recordPlay } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn } from "./log.js";
 import type { RoomManager } from "./manager.js";
@@ -110,6 +111,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     if (pb.video && countedLoad.get(room.id) !== pb.loadId) {
       countedLoad.set(room.id, pb.loadId);
       recordPlay(pb.video, room.id, room.onlineCount);
+      roomHistory.recordVideoPlayed(room.id, pb.video);
     }
     io.to(room.id).emit("room:playback", pb);
   };
@@ -299,6 +301,12 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         emitSystem(room, `${member.name} is the host again`);
       }
       logInfo("room.join", { room: room.id, member: member.id, sid: socket.id, isNew, role: member.role, online: room.onlineCount });
+      roomHistory.recordMemberJoined(room.id, member.name, member.role, room.onlineCount, {
+        name: room.name,
+        visibility: room.visibility,
+        hasPassword: !!room.passwordHash,
+        createdAt: room.createdAt,
+      });
       emitMembers(room);
       return { selfId: member.id, snapshot: room.snapshot() };
     });
@@ -612,7 +620,10 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
     }
   }, 1000);
   const sweepTimer = setInterval(() => {
-    for (const id of rooms.sweep()) logInfo("room.closed", { room: id, reason: "empty for 10 minutes", rooms: rooms.size });
+    for (const id of rooms.sweep()) {
+      roomHistory.recordRoomClosed(id);
+      logInfo("room.closed", { room: id, reason: "empty for 10 minutes", rooms: rooms.size });
+    }
     for (const l of Object.values(limits)) l.sweep();
   }, 30_000);
 
