@@ -4,6 +4,12 @@ import { pipeline } from "node:stream/promises";
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{15,64}$/;
 
+let activeStreams = 0;
+
+export function getActiveDriveStreams(): number {
+  return activeStreams;
+}
+
 async function fetchDriveStream(url: string, range: string | undefined, signal: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { "User-Agent": "Mozilla/5.0" };
   if (range) headers.Range = range;
@@ -32,6 +38,7 @@ export async function handleDriveStream(
   const range = typeof req.headers.range === "string" ? req.headers.range : undefined;
   const primaryUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
 
+  activeStreams += 1;
   try {
     let upstream = await fetchDriveStream(primaryUrl, range, ac.signal);
     const ct = upstream.headers.get("content-type") || "";
@@ -70,5 +77,7 @@ export async function handleDriveStream(
     } else {
       res.destroy(e instanceof Error ? e : undefined);
     }
+  } finally {
+    activeStreams = Math.max(0, activeStreams - 1);
   }
 }

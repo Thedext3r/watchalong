@@ -757,6 +757,14 @@ export class Room {
     return { ...this.playback };
   }
 
+  recentMessagesView(limit = 50): ChatMessage[] {
+    return this.messages.slice(-limit).map((m) => ({ ...m, reactions: m.reactions && { ...m.reactions } }));
+  }
+
+  adminClearQueue() {
+    this.queue = [];
+  }
+
   snapshot(): RoomSnapshot {
     return {
       id: this.id,
