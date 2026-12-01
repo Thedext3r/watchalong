@@ -54,10 +54,10 @@ class UserReportStore {
     return entry;
   }
 
-  resolve(id: string): boolean {
+  resolve(id: string, resolved = true): boolean {
     const found = this.entries.find((r) => r.id === id);
     if (!found) return false;
-    found.resolved = true;
+    found.resolved = resolved;
     void this.save();
     return true;
   }
