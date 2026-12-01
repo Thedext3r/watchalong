@@ -14,6 +14,7 @@ import { roomHistory } from "./history.js";
 import { deviceProblem, insightsSnapshot, loadRestarts, recordHealth, recordRestart } from "./insights.js";
 import { ipTag, logError, logInfo, logWarn, recentEvents } from "./log.js";
 import { moderation } from "./moderation.js";
+import { userReports } from "./reports.js";
 import { TrafficTracker } from "./traffic.js";
 import { RateLimiter, cleanText } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
@@ -226,12 +227,52 @@ const http = createServer(async (req, res) => {
         },
         moderation: moderation.snapshot(),
         analytics: roomHistory.snapshot(),
+        reports: userReports.list(),
       });
     }
     if (req.method === "POST" && url.pathname === "/api/admin/errors/clear") {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
       errorLogs.clear();
       return send(req, res, 200, { ok: true });
+    }
+    const resolveReport = url.pathname.match(/^\/api\/admin\/reports\/([a-z0-9-]+)\/resolve$/i);
+    if (req.method === "POST" && resolveReport) {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      userReports.resolve(resolveReport[1]);
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/reports/clear") {
+      if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
+      userReports.clear();
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/reports") {
+      const reqIp = clientIp(req).replace(/^::ffff:/, "");
+      if (moderation.isBanned(reqIp)) return send(req, res, 403, { error: "Access temporarily restricted." });
+      if (!clientLogLimiter.take(reqIp)) return send(req, res, 429, { error: "Too many reports. Wait a moment." });
+      const body = z
+        .object({
+          roomId: z.string().max(24).optional(),
+          roomName: z.string().max(64).optional(),
+          reporterName: z.string().max(32).optional(),
+          message: z.string().min(3).max(500),
+        })
+        .safeParse(await readJson(req, 4096));
+      if (!body.success) return send(req, res, 400, { error: "Write a short description (at least 3 characters)." });
+      const rid = cleanText(body.data.roomId ?? "", 24);
+      const rname = rooms.get(rid)?.name || cleanText(body.data.roomName ?? "", 64) || "Unknown room";
+      const rnameClean = cleanText(body.data.reporterName ?? "", 32) || "Anonymous";
+      const msgClean = cleanText(body.data.message, 500);
+      if (msgClean.length < 3) return send(req, res, 400, { error: "Write a short description (at least 3 characters)." });
+      const report = userReports.add({
+        roomId: rid || "home",
+        roomName: rname,
+        reporterName: rnameClean,
+        message: msgClean,
+        ip: reqIp,
+      });
+      logWarn("user.report", { room: report.roomId, reporter: report.reporterName, ip: ipTag(reqIp) });
+      return send(req, res, 201, { ok: true, id: report.id });
     }
     const driveMatch = url.pathname.match(/^\/api\/drive\/([^/]+)$/);
     if (req.method === "GET" && driveMatch) {
@@ -245,7 +286,7 @@ const http = createServer(async (req, res) => {
       if (!r) return send(req, res, 404, { error: "Room not found." });
       return send(req, res, 200, {
         room: r.summary(),
-        members: r.publicMembers(),
+        members: admin.members(r.id),
         queue: r.queueView(),
         messages: r.recentMessagesView(50),
         playback: r.playbackView(),
@@ -425,6 +466,7 @@ const { stop, admin } = registerHandlers(io, rooms);
 await rooms.hydrate();
 await loadRestarts(store);
 await roomHistory.init(store);
+await userReports.init(store);
 void recordRestart({ at: Date.now(), kind: "start", detail: process.env.RENDER_GIT_COMMIT?.slice(0, 7) });
 http.listen(PORT, () => {
   logInfo("server.start", {

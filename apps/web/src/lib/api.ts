@@ -34,9 +34,13 @@ export interface CreateRoomInput {
   videoUrl?: string;
 }
 
+export interface AdminMember extends Member {
+  ip?: string;
+}
+
 export interface AdminRoomSummary extends RoomSummary {
   /** Everyone in the room (older servers don't send it). */
-  members?: Member[];
+  members?: AdminMember[];
   upcoming: boolean;
   startedAt: number | null;
 }
@@ -101,6 +105,18 @@ export interface AdminStats {
     bannedIps: { ip: string; reason: string; bannedAt: number; expiresAt: number | null }[];
   };
   analytics?: AdminAnalytics;
+  reports?: AdminUserReport[];
+}
+
+export interface AdminUserReport {
+  id: string;
+  ts: number;
+  roomId: string;
+  roomName: string;
+  reporterName: string;
+  message: string;
+  ip: string;
+  resolved: boolean;
 }
 
 export interface AdminRoomHistoryEntry {
@@ -132,7 +148,7 @@ export interface AdminAnalytics {
 
 export interface AdminRoomDetail {
   room: RoomSummary;
-  members: Member[];
+  members: AdminMember[];
   queue: QueueItem[];
   messages: ChatMessage[];
   playback: PlaybackState;
@@ -260,5 +276,20 @@ export const api = {
       method: "POST",
       headers: { "X-Admin-Password": password },
       body: JSON.stringify({ enabled }),
+    }),
+  submitReport: (input: { roomId: string; roomName: string; reporterName: string; message: string }) =>
+    request<{ ok: boolean; id: string }>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  resolveAdminReport: (password: string, reportId: string) =>
+    request<{ ok: boolean }>(`/api/admin/reports/${encodeURIComponent(reportId)}/resolve`, {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
+    }),
+  clearAdminReports: (password: string) =>
+    request<{ ok: boolean }>("/api/admin/reports/clear", {
+      method: "POST",
+      headers: { "X-Admin-Password": password },
     }),
 };

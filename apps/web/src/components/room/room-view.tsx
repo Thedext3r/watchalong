@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Dices, Hand, Ellipsis, Headphones, LogOut, Maximize, MessageSquare, MessageSquareOff, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff, X } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Flag, Hand, Ellipsis, Headphones, LogOut, Maximize, MessageSquare, MessageSquareOff, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -39,6 +39,7 @@ import { UpNext } from "./queue-panel";
 import { VoicePanel } from "./voice-panel";
 import { ReactionsOverlay } from "./reactions-overlay";
 import { SettingsDialog } from "./settings-dialog";
+import { ReportDialog } from "./report-dialog";
 import { useWatchMode } from "./use-watch-mode";
 import { ShareDialog } from "./share-dialog";
 import { MediaPlayer } from "./media-player";
@@ -68,6 +69,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   const [seenMessages, setSeenMessages] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const voice = useVoice({
     getSocket: room.getSocket,
     selfId: room.state?.selfId ?? null,
@@ -269,6 +271,9 @@ export function RoomView({ roomId }: { roomId: string }) {
               </span>
             )}
           </button>
+          <Button size="sm" variant="secondary" onClick={() => setReportOpen(true)}>
+            <Flag /> <span className="hidden sm:inline">Report</span>
+          </Button>
           <Button size="sm" variant="tinted" onClick={() => setShareOpen(true)}>
             <UserPlus /> <span className="hidden sm:inline">Invite</span>
           </Button>
@@ -284,6 +289,9 @@ export function RoomView({ roomId }: { roomId: string }) {
                   <Settings /> Room Settings…
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => setReportOpen(true)}>
+                <Flag /> Report an Issue…
+              </DropdownMenuItem>
               {canControl && s.playback.video && (
                 <DropdownMenuItem onSelect={actions.skip}>
                   <SkipForward /> {s.queue.length ? "Play Next Video" : "Stop Video"}
@@ -507,6 +515,13 @@ export function RoomView({ roomId }: { roomId: string }) {
         hasPassword={s.settings.hasPassword}
         open={shareOpen}
         onOpenChange={setShareOpen}
+      />
+      <ReportDialog
+        roomId={roomId}
+        roomName={s.settings.name}
+        reporterName={self.name}
+        open={reportOpen}
+        onOpenChange={setReportOpen}
       />
       {self.role === "host" && (
         <SettingsDialog settings={s.settings} onSave={actions.updateSettings} open={settingsOpen} onOpenChange={setSettingsOpen} />

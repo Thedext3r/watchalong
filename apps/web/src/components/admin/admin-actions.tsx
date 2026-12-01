@@ -1,6 +1,6 @@
 "use client";
 
-import type { Member } from "@watchalong/shared";
+import type { AdminMember } from "@/lib/api";
 import { Megaphone, Users, XCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -74,9 +74,25 @@ export function RoomActions({ password, room, onChanged }: { password: string; r
   const [closeOpen, setCloseOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const members: Member[] = room.members ?? [];
+  const members: AdminMember[] = room.members ?? [];
 
-  const kick = async (m: Member) => {
+  const banMemberIp = async (m: AdminMember) => {
+    if (!m.ip) return;
+    setBusy(true);
+    try {
+      await api.banIp(password, m.ip, `Banned from ${room.name} (${m.name})`, 60);
+      await api.adminKick(password, room.id, m.id).catch(() => {});
+      toast.success(`Banned IP ${m.ip} for 1 hour`);
+      setConfirmKick(null);
+      onChanged();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kick = async (m: AdminMember) => {
     setBusy(true);
     try {
       await api.adminKick(password, room.id, m.id);
@@ -111,23 +127,54 @@ export function RoomActions({ password, room, onChanged }: { password: string; r
             <Users className="size-3" /> {members.length}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-72 p-2">
+        <PopoverContent align="end" className="w-80 p-2">
           <p className="px-2 pt-1 pb-2 text-[11px] font-semibold tracking-wider text-label-secondary uppercase">In {room.name}</p>
           <div className="scrollbar-thin grid max-h-72 grid-cols-1 gap-0.5 overflow-y-auto">
             {members.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-fill">
-                <span className={cn("size-1.5 shrink-0 rounded-full", m.online ? "bg-system-green" : "bg-label-secondary/40")} />
-                <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
-                {m.role !== "viewer" && <span className="text-[10px] text-label-secondary capitalize">{m.role}</span>}
-                {confirmKick === m.id ? (
-                  <button type="button" disabled={busy} onClick={() => void kick(m)} className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-white">
-                    Confirm
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => setConfirmKick(m.id)} className="rounded-full px-2 py-0.5 text-[11px] text-destructive hover:bg-destructive/10">
-                    Remove
-                  </button>
-                )}
+              <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-fill">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className={cn("size-1.5 shrink-0 rounded-full", m.online ? "bg-system-green" : "bg-label-secondary/40")} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">{m.name}</span>
+                      {m.role !== "viewer" && <span className="text-[10px] text-label-secondary capitalize">{m.role}</span>}
+                    </div>
+                    {m.ip && (
+                      <button
+                        type="button"
+                        title="Click to copy IP"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(m.ip!);
+                          toast.success(`Copied ${m.ip}`);
+                        }}
+                        className="font-mono text-[10px] text-label-secondary hover:text-foreground"
+                      >
+                        {m.ip}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {m.ip && m.role !== "host" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void banMemberIp(m)}
+                      className="rounded-full px-2 py-0.5 text-[11px] text-system-orange hover:bg-system-orange/10"
+                    >
+                      Ban IP
+                    </button>
+                  )}
+                  {confirmKick === m.id ? (
+                    <button type="button" disabled={busy} onClick={() => void kick(m)} className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-white">
+                      Confirm
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmKick(m.id)} className="rounded-full px-2 py-0.5 text-[11px] text-destructive hover:bg-destructive/10">
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

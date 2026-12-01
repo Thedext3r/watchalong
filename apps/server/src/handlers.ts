@@ -100,6 +100,7 @@ const schemas = {
 
 export function registerHandlers(io: IO, rooms: RoomManager) {
   const removalTimers = new Map<string, NodeJS.Timeout>();
+  const memberIps = new Map<string, string>(); // `${roomId}:${memberId}` -> client IP (admin-only)
   const timerKey = (roomId: string, memberId: string) => `${roomId}:${memberId}`;
 
   const emitMembers = (room: Room) => io.to(room.id).emit("room:members", room.publicMembers());
@@ -128,6 +129,7 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
 
   function removeMember(room: Room, memberId: string, reason: "left" | "kicked") {
     removalTimers.delete(timerKey(room.id, memberId));
+    memberIps.delete(timerKey(room.id, memberId));
     const { removed, promoted } = room.remove(memberId);
     if (!removed) return;
     logInfo("member.removed", { room: room.id, member: memberId, reason, promoted: promoted?.id, online: room.onlineCount });
@@ -301,6 +303,9 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
         emitSystem(room, `${member.name} is the host again`);
       }
       logInfo("room.join", { room: room.id, member: member.id, sid: socket.id, isNew, role: member.role, online: room.onlineCount });
+      const fwd = socket.handshake.headers["x-forwarded-for"];
+      const memberIp = ((Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address || "").replace(/^::ffff:/, "");
+      if (memberIp && memberIp !== "unknown") memberIps.set(timerKey(room.id, member.id), memberIp);
       roomHistory.recordMemberJoined(room.id, member.name, member.role, room.onlineCount, {
         name: room.name,
         visibility: room.visibility,
@@ -643,7 +648,10 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
   // Actions for the admin panel (the HTTP routes in index.ts check the password).
   const admin = {
     members(roomId: string) {
-      return rooms.get(roomId)?.publicMembers() ?? [];
+      return (rooms.get(roomId)?.publicMembers() ?? []).map((m) => ({
+        ...m,
+        ip: memberIps.get(timerKey(roomId, m.id)),
+      }));
     },
     closeRoom(roomId: string, reason: string) {
       const room = rooms.remove(roomId);
