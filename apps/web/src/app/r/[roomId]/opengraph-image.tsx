@@ -71,6 +71,7 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
 
           <div
             style={{
+              display: "flex",
               padding: "10px 20px",
               borderRadius: "12px",
               backgroundColor: "rgba(255,255,255,0.06)",
@@ -81,7 +82,7 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
               letterSpacing: "0.08em",
             }}
           >
-            ROOM · {id.toUpperCase()}
+            {`ROOM · ${id.toUpperCase()}`}
           </div>
         </div>
 
@@ -125,8 +126,8 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
                   {platform}
                 </div>
               )}
-              <div style={{ fontSize: "24px", color: "#e4e4e7", fontWeight: 600 }}>
-                Now playing: {nowPlaying.length > 58 ? `${nowPlaying.slice(0, 58)}…` : nowPlaying}
+              <div style={{ display: "flex", fontSize: "24px", color: "#e4e4e7", fontWeight: 600 }}>
+                {`Now playing: ${nowPlaying.length > 58 ? `${nowPlaying.slice(0, 58)}…` : nowPlaying}`}
               </div>
             </div>
           ) : (
@@ -142,10 +143,10 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
             {members > 0 ? (
               <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e4e4e7", fontWeight: 600 }}>
                 <div style={{ width: "12px", height: "12px", borderRadius: "999px", backgroundColor: "#4ade80" }} />
-                {members} {members === 1 ? "person" : "people"} watching
+                {`${members} ${members === 1 ? "person" : "people"} watching`}
               </div>
             ) : (
-              <div>Synced playback · Live chat · Voice</div>
+              <div style={{ display: "flex" }}>Synced playback · Live chat · Voice</div>
             )}
             {room?.hasPassword && <div style={{ color: "#fbbf24" }}>· Password required</div>}
           </div>
