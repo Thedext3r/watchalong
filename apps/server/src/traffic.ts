@@ -1,3 +1,5 @@
+import type { RoomStore } from "./store.js";
+
 export interface GeoLocation {
   city: string;
   country: string;
@@ -42,7 +44,7 @@ const LOCAL_GEO: GeoLocation = {
   isLocal: true,
 };
 
-const VISIT_TTL_MS = 24 * 3600_000;
+const TRAFFIC_STORAGE_KEY = "couch:admin:traffic";
 const MAX_GEO_CACHE = 2000;
 const MAX_VISITS = 1000;
 
@@ -66,10 +68,49 @@ function isPrivateIp(ip: string): boolean {
 }
 
 export class TrafficTracker {
+  private store: RoomStore | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private geoCache = new Map<string, GeoLocation>();
   private inflight = new Map<string, Promise<GeoLocation>>();
   private activeSockets = new Map<string, ActiveSocket>();
   private visits = new Map<string, VisitRecord>();
+
+  async init(store: RoomStore) {
+    this.store = store;
+    if (!store.getJson) return;
+    const saved = await store.getJson<VisitRecord[]>(TRAFFIC_STORAGE_KEY);
+    if (Array.isArray(saved)) {
+      for (const v of saved.slice(-MAX_VISITS)) {
+        if (!v || typeof v.ip !== "string" || !v.geo) continue;
+        this.visits.set(v.ip, v);
+        if (!v.geo.isLocal && v.geo.countryCode && v.geo.countryCode !== "??") {
+          this.geoCache.set(v.ip, v.geo);
+        }
+      }
+    }
+  }
+
+  private scheduleSave() {
+    if (!this.store?.setJson || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.flush();
+    }, 2000);
+    this.saveTimer.unref?.();
+  }
+
+  async flush() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.store?.setJson) return;
+    try {
+      await this.store.setJson(TRAFFIC_STORAGE_KEY, [...this.visits.values()]);
+    } catch {
+      /* ignore */
+    }
+  }
 
   async resolveIpGeo(rawIp: string): Promise<GeoLocation> {
     return this.resolveGeo(rawIp);
@@ -138,15 +179,13 @@ export class TrafficTracker {
     if (existing) {
       existing.count += 1;
       existing.lastSeen = now;
+      this.scheduleSave();
       return;
     }
 
     if (this.visits.size >= MAX_VISITS) {
-      this.pruneVisits(now);
-      if (this.visits.size >= MAX_VISITS) {
-        const oldest = this.visits.keys().next().value;
-        if (oldest) this.visits.delete(oldest);
-      }
+      const oldest = this.visits.keys().next().value;
+      if (oldest) this.visits.delete(oldest);
     }
 
     const record: VisitRecord = { ip, geo: LOCAL_GEO, count: 1, lastSeen: now };
@@ -160,9 +199,11 @@ export class TrafficTracker {
       };
       void this.resolveGeo(ip).then((geo) => {
         record.geo = geo;
+        this.scheduleSave();
       });
     }
     this.visits.set(ip, record);
+    this.scheduleSave();
   }
 
   trackSocket(socketId: string, rawIp: string) {
@@ -186,16 +227,7 @@ export class TrafficTracker {
     this.activeSockets.delete(socketId);
   }
 
-  private pruneVisits(now = Date.now()) {
-    for (const [ip, v] of this.visits) {
-      if (now - v.lastSeen > VISIT_TTL_MS) this.visits.delete(ip);
-    }
-  }
-
   getSummary(): TrafficSummary {
-    const now = Date.now();
-    this.pruneVisits(now);
-
     const byLoc = new Map<string, TrafficLocation>();
     const locKey = (g: GeoLocation) => `${g.countryCode}|${g.city}|${g.lat.toFixed(1)}|${g.lon.toFixed(1)}`;
 
