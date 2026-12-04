@@ -340,7 +340,7 @@ const http = createServer(async (req, res) => {
       if (!adminAllowed(req)) return send(req, res, 401, { error: "Invalid admin password." });
       const body = z.object({ enabled: z.boolean() }).safeParse(await readJson(req));
       if (!body.success) return send(req, res, 400, { error: "Invalid request." });
-      moderation.maintenanceMode = body.data.enabled;
+      moderation.setMaintenanceMode(body.data.enabled);
       logWarn("admin.maintenance", { enabled: body.data.enabled });
       return send(req, res, 200, { ok: true, maintenanceMode: moderation.maintenanceMode });
     }
@@ -470,6 +470,7 @@ await loadRestarts(store);
 await roomHistory.init(store);
 await userReports.init(store);
 await traffic.init(store);
+await moderation.init(store);
 void recordRestart({ at: Date.now(), kind: "start", detail: process.env.RENDER_GIT_COMMIT?.slice(0, 7) });
 http.listen(PORT, () => {
   logInfo("server.start", {
