@@ -13,8 +13,10 @@ export async function generateMetadata({ params }: PageProps<"/r/[roomId]">): Pr
   const room = await fetchRoomSummary(id);
 
   const title = room ? `Join "${room.name}" on Syncd` : `You're invited to a Syncd Watch Party`;
+  const video = room?.nowPlaying ?? room?.schedule?.video ?? null;
   const parts: string[] = [];
   if (room?.nowPlaying?.title) parts.push(`Now playing: ${room.nowPlaying.title}`);
+  else if (video?.title) parts.push(`Up next: ${video.title}`);
   if (room && room.memberCount > 0) parts.push(`${room.memberCount} watching now`);
   if (room?.hasPassword) parts.push("Password protected");
   const description =

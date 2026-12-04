@@ -5,15 +5,31 @@ import { fetchRoomSummary } from "@/lib/room-meta";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+async function fetchThumbnailDataUri(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(1800) });
+    if (!res.ok) return null;
+    const type = res.headers.get("content-type") || "image/jpeg";
+    if (!type.startsWith("image/")) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return `data:${type};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
 export default async function RoomOpenGraphImage({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = await params;
   const id = roomId.toLowerCase();
   const room = await fetchRoomSummary(id);
 
   const roomName = room?.name || "Watch Party";
-  const nowPlaying = room?.nowPlaying?.title || null;
-  const platform = room?.nowPlaying?.provider ? PROVIDER_NAME[room.nowPlaying.provider].toUpperCase() : null;
+  const video = room?.nowPlaying ?? room?.schedule?.video ?? null;
+  const videoTitle = video?.title || null;
+  const platform = video?.provider ? PROVIDER_NAME[video.provider].toUpperCase() : null;
   const members = room?.memberCount ?? 0;
+  const thumbDataUri = video?.thumbnail ? await fetchThumbnailDataUri(video.thumbnail) : null;
+  const isScheduled = Boolean(room?.schedule && !room.schedule.startedAt && room.schedule.at > Date.now());
 
   return new ImageResponse(
     (
@@ -24,7 +40,7 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "58px 64px",
+          padding: "54px 60px",
           backgroundColor: "#09090b",
           backgroundImage:
             "radial-gradient(circle at 86% 18%, rgba(198,255,61,0.22), transparent 44%), radial-gradient(circle at 14% 86%, rgba(255,61,165,0.18), transparent 44%), radial-gradient(circle at 80% 88%, rgba(61,225,255,0.14), transparent 40%)",
@@ -86,53 +102,79 @@ export default async function RoomOpenGraphImage({ params }: { params: Promise<{
           </div>
         </div>
 
-        {/* Middle: Room Title & Now Playing */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1020px" }}>
-          <div
-            style={{
-              fontSize: roomName.length > 28 ? "54px" : "68px",
-              fontWeight: 800,
-              lineHeight: 1.08,
-              letterSpacing: "-0.03em",
-              color: "#ffffff",
-            }}
-          >
-            {roomName}
+        {/* Middle: Left Title/Details + Optional Right Stream Thumbnail */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "40px", width: "100%" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px", flex: 1, maxWidth: thumbDataUri ? "600px" : "1020px" }}>
+            <div
+              style={{
+                fontSize: thumbDataUri ? (roomName.length > 26 ? "46px" : "56px") : roomName.length > 28 ? "54px" : "68px",
+                fontWeight: 800,
+                lineHeight: 1.08,
+                letterSpacing: "-0.03em",
+                color: "#ffffff",
+              }}
+            >
+              {roomName}
+            </div>
+
+            {videoTitle ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  padding: "14px 18px",
+                  borderRadius: "16px",
+                  backgroundColor: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                }}
+              >
+                {platform && (
+                  <div
+                    style={{
+                      padding: "5px 12px",
+                      borderRadius: "8px",
+                      backgroundColor: "rgba(255,61,165,0.22)",
+                      color: "#ff5cb3",
+                      fontSize: "15px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {platform}
+                  </div>
+                )}
+                <div style={{ display: "flex", fontSize: "21px", color: "#e4e4e7", fontWeight: 600 }}>
+                  {`${isScheduled ? "Up next: " : "Now playing: "}${videoTitle.length > (thumbDataUri ? 34 : 58) ? `${videoTitle.slice(0, thumbDataUri ? 34 : 58)}…` : videoTitle}`}
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: "26px", color: "#a1a1aa", lineHeight: 1.35 }}>
+                You&apos;re invited to watch YouTube, Twitch &amp; Kick together in real time.
+              </div>
+            )}
           </div>
 
-          {nowPlaying ? (
+          {thumbDataUri && (
             <div
               style={{
                 display: "flex",
-                alignItems: "center",
-                gap: "14px",
-                padding: "16px 22px",
-                borderRadius: "18px",
-                backgroundColor: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.12)",
+                position: "relative",
+                width: "440px",
+                height: "248px",
+                borderRadius: "20px",
+                overflow: "hidden",
+                border: "2px solid rgba(198,255,61,0.45)",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+                flexShrink: 0,
               }}
             >
-              {platform && (
-                <div
-                  style={{
-                    padding: "5px 12px",
-                    borderRadius: "8px",
-                    backgroundColor: "rgba(255,61,165,0.2)",
-                    color: "#ff5cb3",
-                    fontSize: "16px",
-                    fontWeight: 700,
-                  }}
-                >
-                  {platform}
-                </div>
-              )}
-              <div style={{ display: "flex", fontSize: "24px", color: "#e4e4e7", fontWeight: 600 }}>
-                {`Now playing: ${nowPlaying.length > 58 ? `${nowPlaying.slice(0, 58)}…` : nowPlaying}`}
-              </div>
-            </div>
-          ) : (
-            <div style={{ fontSize: "28px", color: "#a1a1aa", lineHeight: 1.35 }}>
-              You&apos;re invited to watch YouTube, Twitch &amp; Kick together in real time.
+              <img
+                src={thumbDataUri}
+                alt=""
+                width={440}
+                height={248}
+                style={{ width: "440px", height: "248px", objectFit: "cover" }}
+              />
             </div>
           )}
         </div>
