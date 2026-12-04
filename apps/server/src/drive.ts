@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{15,64}$/;
+const MAX_ACTIVE_STREAMS = 12;
 
 let activeStreams = 0;
 
@@ -29,6 +30,11 @@ export async function handleDriveStream(
   if (!DRIVE_ID_RE.test(fileId)) {
     res.writeHead(400, { "Content-Type": "application/json", ...cors });
     res.end(JSON.stringify({ error: "Invalid Google Drive file id." }));
+    return;
+  }
+  if (activeStreams >= MAX_ACTIVE_STREAMS) {
+    res.writeHead(503, { "Content-Type": "application/json", ...cors });
+    res.end(JSON.stringify({ error: "Too many active Drive streams. Try again shortly." }));
     return;
   }
 

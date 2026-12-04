@@ -20,7 +20,7 @@ import { RateLimiter, cleanText } from "./util.js";
 import { BAD_LINK, VideoError, fetchMediaInfo } from "./youtube.js";
 
 const PORT = Number(process.env.PORT) || 4000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "ayoghee";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "ayoghee");
 /** Comma-separated list of allowed web origins, e.g. https://watchalong.vercel.app */
 const ORIGINS = (process.env.CLIENT_ORIGIN || "http://localhost:3000")
   .split(",")
@@ -36,6 +36,7 @@ const rooms = new RoomManager({
 });
 const createLimiter = new RateLimiter(5, 5 / 60);
 const clientLogLimiter = new RateLimiter(20, 0.2);
+const roomLookupLimiter = new RateLimiter(30, 1);
 /** Slows down password guessing on the admin panel: 10 tries, then one a minute. */
 const adminLimiter = new RateLimiter(10, 1 / 60);
 
@@ -80,7 +81,14 @@ function corsHeaders(req: IncomingMessage): Record<string, string> {
 }
 
 function send(req: IncomingMessage, res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...corsHeaders(req) });
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "DENY",
+    ...corsHeaders(req),
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -99,12 +107,26 @@ async function readJson(req: IncomingMessage, maxBytes = 4096): Promise<unknown>
   }
 }
 
+function extractIp(headers: IncomingMessage["headers"], remoteAddress?: string): string {
+  const cf = headers["cf-connecting-ip"];
+  const cfIp = (Array.isArray(cf) ? cf[0] : cf)?.trim();
+  if (cfIp) return cfIp.replace(/^::ffff:/, "");
+  const fwd = headers["x-forwarded-for"];
+  const rawFwd = Array.isArray(fwd) ? fwd[0] : fwd;
+  if (rawFwd) {
+    const parts = rawFwd.split(",").map((s) => s.trim()).filter(Boolean);
+    const last = parts[parts.length - 1];
+    if (last) return last.replace(/^::ffff:/, "");
+  }
+  return (remoteAddress || "unknown").replace(/^::ffff:/, "");
+}
+
 function clientIp(req: IncomingMessage) {
-  const fwd = req.headers["x-forwarded-for"];
-  return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || req.socket.remoteAddress || "unknown";
+  return extractIp(req.headers, req.socket.remoteAddress);
 }
 
 function checkAdminPassword(req: IncomingMessage): boolean {
+  if (!ADMIN_PASSWORD) return false;
   const raw = req.headers["x-admin-password"];
   const provided = Array.isArray(raw) ? raw[0] : raw;
   if (!provided) return false;
@@ -353,7 +375,9 @@ const http = createServer(async (req, res) => {
     }
     const m = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
     if (req.method === "GET" && m) {
-      traffic.recordHttpHit(clientIp(req));
+      const reqIp = clientIp(req);
+      if (!roomLookupLimiter.take(reqIp)) return send(req, res, 429, { error: "Too many requests." });
+      traffic.recordHttpHit(reqIp);
       const room = ROOM_CODE_RE.test(m[1]) ? rooms.get(m[1]) : undefined;
       return room ? send(req, res, 200, { room: room.summary() }) : send(req, res, 404, { error: "Room not found." });
     }
@@ -441,8 +465,7 @@ const io: IO = new Server(http, {
 
 // Each browser sends a random, secret client key so a reconnect keeps its seat and role.
 io.use((socket, next) => {
-  const fwd = socket.handshake.headers["x-forwarded-for"];
-  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address || "unknown";
+  const ip = extractIp(socket.handshake.headers, socket.handshake.address);
   if (moderation.isBanned(ip)) return next(new Error("access restricted"));
   const key = socket.handshake.auth?.clientKey;
   if (typeof key !== "string" || !/^[\w-]{16,64}$/.test(key)) return next(new Error("invalid client key"));
@@ -455,8 +478,7 @@ io.engine.on("connection_error", (err) => {
 });
 
 io.on("connection", (socket) => {
-  const fwd = socket.handshake.headers["x-forwarded-for"];
-  const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0].trim() || socket.handshake.address || "unknown";
+  const ip = extractIp(socket.handshake.headers, socket.handshake.address);
   traffic.trackSocket(socket.id, ip);
   socket.on("disconnect", () => {
     traffic.untrackSocket(socket.id);
