@@ -469,6 +469,7 @@ await rooms.hydrate();
 await loadRestarts(store);
 await roomHistory.init(store);
 await userReports.init(store);
+await traffic.init(store);
 void recordRestart({ at: Date.now(), kind: "start", detail: process.env.RENDER_GIT_COMMIT?.slice(0, 7) });
 http.listen(PORT, () => {
   logInfo("server.start", {
@@ -536,6 +537,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     logWarn("server.stop", { signal: sig, rooms: rooms.size, sockets: io.engine.clientsCount, uptime: Math.round(process.uptime()) });
     void recordRestart({ at: Date.now(), kind: "stop", detail: `${sig} after ${Math.round(process.uptime() / 60)} min` });
     void roomHistory.flush();
+    void traffic.flush();
     stop();
     io.close();
     http.close(() => process.exit(0));
