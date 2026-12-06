@@ -659,7 +659,7 @@ export class Room {
           id: original.id,
           memberId: original.memberId,
           name: original.name,
-          text: original.text.slice(0, LIMITS.replyPreview),
+          text: original.kind === "gif" ? "GIF" : original.text.slice(0, LIMITS.replyPreview),
         },
       }),
     };

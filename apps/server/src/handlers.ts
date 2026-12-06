@@ -59,7 +59,7 @@ const schemas = {
   }),
   chat: z.object({
     text: z.string().max(2000),
-    kind: z.enum(["chat", "me"]).optional(),
+    kind: z.enum(["chat", "me", "gif"]).optional(),
     replyTo: z.string().max(32).optional(),
   }),
   messageId: z.object({ messageId: z.string().max(32) }),
@@ -82,7 +82,7 @@ const schemas = {
     ]),
   }),
   position: z.object({ position: z.number().finite() }),
-  rate: z.object({ rate: z.union([z.literal(1), z.literal(1.5), z.literal(2)]) }),
+  rate: z.object({ rate: z.union([z.literal(1), z.literal(1.5), z.literal(1.75), z.literal(2)]) }),
   captions: z.object({ enabled: z.boolean() }),
   url: z.object({ url: z.string().min(1).max(500) }),
   qid: z.object({ qid: z.string().max(32) }),
@@ -347,6 +347,16 @@ export function registerHandlers(io: IO, rooms: RoomManager) {
       const { room, memberId } = ctx();
       const text = cleanText(p.text, LIMITS.chatMax);
       if (!text) return;
+      if (p.kind === "gif") {
+        let valid = false;
+        try {
+          const u = new URL(text);
+          valid = u.protocol === "https:" && /^(?:(?:media\d*|i)\.giphy\.com|(?:media|c)\.tenor\.com)$/i.test(u.hostname);
+        } catch {
+          valid = false;
+        }
+        if (!valid) throw new RoomError("Unsupported GIF link.");
+      }
       io.to(room.id).emit("chat:message", room.chat(memberId, p.kind ?? "chat", text, p.replyTo));
       io.to(room.id).emit("chat:typing", room.setTyping(memberId, false));
     });

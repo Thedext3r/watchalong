@@ -49,7 +49,7 @@ interface Props {
   /** Host, moderators and chat moderators can delete anyone's message. */
   canModerate: boolean;
   chatMuted: boolean;
-  onSend: (text: string, kind?: "chat" | "me", replyTo?: string) => Promise<boolean>;
+  onSend: (text: string, kind?: "chat" | "me" | "gif", replyTo?: string) => Promise<boolean>;
   onDelete: (messageId: string) => void;
   onTapback: (messageId: string, emoji: string) => void;
   onTyping: (typing: boolean) => void;
@@ -98,6 +98,32 @@ export function ChatPanel({
   /** Message whose reaction picker is open. */
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [gifQuery, setGifQuery] = useState("");
+  const [gifs, setGifs] = useState<{ id: string; url: string; preview: string; title: string }[]>([]);
+  const [gifLoading, setGifLoading] = useState(false);
+
+  useEffect(() => {
+    if (!gifOpen) return;
+    let cancelled = false;
+    setGifLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/gifs?q=${encodeURIComponent(gifQuery.trim())}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { gifs?: { id: string; url: string; preview: string; title: string }[] };
+        if (!cancelled) setGifs(data.gifs ?? []);
+      } catch {
+        /* ignore */
+      } finally {
+        if (!cancelled) setGifLoading(false);
+      }
+    }, gifQuery ? 200 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [gifOpen, gifQuery]);
   // Chat only renders after joining (client-side), so reading storage here is safe.
   const [showTimes, setShowTimes] = useState(() => {
     try {
@@ -437,6 +463,22 @@ export function ChatPanel({
                     <span className="ml-1 italic" style={{ color: nameColor(m.color) }}>
                       {m.text}
                     </span>
+                  ) : m.kind === "gif" ? (
+                    m.deleted ? (
+                      <>
+                        <span className="text-label-secondary">: </span>
+                        <span className="text-label-tertiary italic">&lt;message deleted&gt;</span>
+                      </>
+                    ) : (
+                      <span className="mt-1.5 block">
+                        <img
+                          src={m.text}
+                          alt="GIF"
+                          loading="lazy"
+                          className="max-h-44 w-auto max-w-full rounded-xl border border-border/50 object-cover"
+                        />
+                      </span>
+                    )
                   ) : (
                     <>
                       <span className="text-label-secondary">: </span>
@@ -573,7 +615,7 @@ export function ChatPanel({
             <p className="min-w-0 flex-1 truncate text-[12px]">
               <span className="text-label-secondary">Replying to </span>
               <span className="font-semibold">@{replyTo.memberId === selfId ? selfName : replyTo.name}</span>
-              <span className="text-label-secondary">: {replyTo.text}</span>
+              <span className="text-label-secondary">: {replyTo.kind === "gif" ? "GIF" : replyTo.text}</span>
             </p>
             <button
               type="button"
@@ -639,6 +681,53 @@ export function ChatPanel({
               ))}
             </div>
           )}
+          {gifOpen && (
+            <div className="glass absolute right-0 bottom-full z-10 mb-2 w-full rounded-xl bg-popover p-2.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+              <div className="mb-2 flex items-center gap-2">
+                <input
+                  value={gifQuery}
+                  onChange={(e) => setGifQuery(e.target.value)}
+                  placeholder="Search GIFs (e.g. hype, gg, lol)…"
+                  aria-label="Search GIFs"
+                  autoFocus
+                  className="h-8 min-w-0 flex-1 rounded-lg bg-fill/70 px-2.5 text-xs outline-none ring-1 ring-separator/60 focus:ring-link/40"
+                />
+                <button
+                  type="button"
+                  onClick={() => setGifOpen(false)}
+                  aria-label="Close GIF picker"
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-label-secondary hover:bg-fill-strong"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+                {gifLoading && gifs.length === 0 ? (
+                  <p className="col-span-2 py-6 text-center text-xs text-label-secondary">Loading GIFs…</p>
+                ) : gifs.length === 0 ? (
+                  <p className="col-span-2 py-6 text-center text-xs text-label-secondary">No GIFs found.</p>
+                ) : (
+                  gifs.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => {
+                        const replyId = replyTo?.id;
+                        setGifOpen(false);
+                        setReplyTo(null);
+                        setAtBottom(true);
+                        void onSend(g.url, "gif", replyId);
+                      }}
+                      title={g.title}
+                      className="group relative aspect-video overflow-hidden rounded-lg bg-fill/50 ring-1 ring-border/40 transition-transform hover:scale-[1.02] hover:ring-primary"
+                    >
+                      <img src={g.preview} alt={g.title} loading="lazy" className="h-full w-full object-cover" />
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
           {emojiOpen && (
             <div className="glass absolute right-0 bottom-full z-10 mb-2 w-full rounded-xl bg-popover p-2 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
               <p className="px-1 pb-1.5 text-[11px] font-semibold text-label-secondary">Emoji</p>
@@ -685,7 +774,8 @@ export function ChatPanel({
                     }
                   }
                   if (e.key === "Escape") {
-                    if (emojiOpen) setEmojiOpen(false);
+                    if (gifOpen) setGifOpen(false);
+                    else if (emojiOpen) setEmojiOpen(false);
                     else if (replyTo) setReplyTo(null);
                   }
                 }}
@@ -703,7 +793,26 @@ export function ChatPanel({
               />
               <button
                 type="button"
-                onClick={() => setEmojiOpen((o) => !o)}
+                onClick={() => {
+                  setGifOpen((o) => !o);
+                  setEmojiOpen(false);
+                }}
+                aria-label="GIF"
+                aria-expanded={gifOpen}
+                disabled={chatMuted}
+                className={cn(
+                  "grid h-7 shrink-0 place-items-center rounded-md px-1.5 text-[10px] font-bold tracking-wider text-label-secondary ring-1 ring-separator/70 transition-colors hover:bg-foreground/10 hover:text-foreground",
+                  gifOpen && "bg-foreground/10 text-foreground",
+                )}
+              >
+                GIF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEmojiOpen((o) => !o);
+                  setGifOpen(false);
+                }}
                 aria-label="Emoji"
                 aria-expanded={emojiOpen}
                 disabled={chatMuted}
