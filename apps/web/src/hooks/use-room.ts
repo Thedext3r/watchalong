@@ -461,7 +461,7 @@ export function useRoom(roomId: string) {
     };
     const t = () => s()?.timeout(10_000);
     return {
-      sendChat: (text: string, kind: "chat" | "me" = "chat", replyTo?: string) =>
+      sendChat: (text: string, kind: "chat" | "me" | "gif" = "chat", replyTo?: string) =>
         withAck(t()?.emitWithAck("chat:send", { text, kind, replyTo })),
       deleteMessage: (messageId: string) => s()?.emit("chat:delete", { messageId }),
       tapback: (messageId: string, emoji: string) => s()?.emit("chat:tapback", { messageId, emoji }),

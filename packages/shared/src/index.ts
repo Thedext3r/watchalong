@@ -89,7 +89,7 @@ export interface QueueItem extends VideoInfo {
   votes: string[];
 }
 
-export const PLAYBACK_RATES = [1, 1.5, 2] as const;
+export const PLAYBACK_RATES = [1, 1.5, 1.75, 2] as const;
 export type PlaybackRate = (typeof PLAYBACK_RATES)[number];
 
 export interface PlaybackState {
@@ -112,7 +112,7 @@ export interface PlaybackState {
   live?: boolean;
 }
 
-export type ChatKind = "chat" | "me" | "system";
+export type ChatKind = "chat" | "me" | "gif" | "system";
 
 export interface ReplyRef {
   id: string;
@@ -247,7 +247,7 @@ export interface ClientToServerEvents {
   /** Host only: start a scheduled party now instead of waiting. */
   "room:start": (ack: Ack) => void;
   "room:settings": (p: SettingsPayload, ack: Ack) => void;
-  "chat:send": (p: { text: string; kind?: "chat" | "me"; replyTo?: string }, ack: Ack) => void;
+  "chat:send": (p: { text: string; kind?: "chat" | "me" | "gif"; replyTo?: string }, ack: Ack) => void;
   "chat:delete": (p: { messageId: string }) => void;
   /** Toggle a Tapback; picking a different one replaces yours. */
   "chat:tapback": (p: { messageId: string; emoji: string }) => void;
