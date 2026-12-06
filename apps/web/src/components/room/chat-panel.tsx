@@ -682,8 +682,8 @@ export function ChatPanel({
             </div>
           )}
           {gifOpen && (
-            <div className="glass absolute right-0 bottom-full z-10 mb-2 w-full rounded-xl bg-popover p-2.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
-              <div className="mb-2 flex items-center gap-2">
+            <div className="glass absolute right-0 bottom-full z-20 mb-2 flex max-h-[55dvh] w-full flex-col rounded-xl bg-popover p-2.5 shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10">
+              <div className="mb-2 flex shrink-0 items-center gap-2">
                 <input
                   value={gifQuery}
                   onChange={(e) => setGifQuery(e.target.value)}
@@ -701,29 +701,31 @@ export function ChatPanel({
                   <X className="size-3.5" />
                 </button>
               </div>
-              <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+              <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
                 {gifLoading && gifs.length === 0 ? (
-                  <p className="col-span-2 py-6 text-center text-xs text-label-secondary">Loading GIFs…</p>
+                  <p className="py-6 text-center text-xs text-label-secondary">Loading GIFs…</p>
                 ) : gifs.length === 0 ? (
-                  <p className="col-span-2 py-6 text-center text-xs text-label-secondary">No GIFs found.</p>
+                  <p className="py-6 text-center text-xs text-label-secondary">No GIFs found.</p>
                 ) : (
-                  gifs.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => {
-                        const replyId = replyTo?.id;
-                        setGifOpen(false);
-                        setReplyTo(null);
-                        setAtBottom(true);
-                        void onSend(g.url, "gif", replyId);
-                      }}
-                      title={g.title}
-                      className="group relative aspect-video overflow-hidden rounded-lg bg-fill/50 ring-1 ring-border/40 transition-transform hover:scale-[1.02] hover:ring-primary"
-                    >
-                      <img src={g.preview} alt={g.title} loading="lazy" className="h-full w-full object-cover" />
-                    </button>
-                  ))
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {gifs.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          const replyId = replyTo?.id;
+                          setGifOpen(false);
+                          setReplyTo(null);
+                          setAtBottom(true);
+                          void onSend(g.url, "gif", replyId);
+                        }}
+                        title={g.title}
+                        className="group relative aspect-video w-full overflow-hidden rounded-lg bg-fill/50 ring-1 ring-border/40 transition-transform hover:scale-[1.02] hover:ring-primary"
+                      >
+                        <img src={g.preview} alt={g.title} loading="lazy" className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
