@@ -558,12 +558,15 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     // Render sends SIGTERM on every deploy and restart. Rooms live in memory, so clients
     // will restore them from their side when they reconnect.
     logWarn("server.stop", { signal: sig, rooms: rooms.size, sockets: io.engine.clientsCount, uptime: Math.round(process.uptime()) });
-    void recordRestart({ at: Date.now(), kind: "stop", detail: `${sig} after ${Math.round(process.uptime() / 60)} min` });
-    void roomHistory.flush();
-    void traffic.flush();
     stop();
     io.close();
-    http.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    const flushAll = Promise.allSettled([
+      recordRestart({ at: Date.now(), kind: "stop", detail: `${sig} after ${Math.round(process.uptime() / 60)} min` }),
+      roomHistory.flush(),
+      traffic.flush(),
+    ]);
+    const closed = new Promise<void>((resolve) => http.close(() => resolve()));
+    Promise.allSettled([flushAll, closed]).finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 4000).unref();
   });
 }
