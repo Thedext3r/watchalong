@@ -136,7 +136,13 @@ export class Room {
    * arrivals join in progress; started early by the host, it counts from now.
    */
   start(actorId: string | null, now = Date.now()) {
-    if (actorId !== null && this.members.get(actorId)?.role !== "host") throw new RoomError("Only the host can start the party.");
+    if (actorId !== null) {
+      const actor = this.members.get(actorId);
+      if (actor?.role !== "host") throw new RoomError("Only the host can start the party.");
+      if (this.ownerKey && actor.clientKey !== this.ownerKey) {
+        throw new RoomError("Only the room creator can start this scheduled party early.");
+      }
+    }
     if (!this.upcoming) throw new RoomError("This party has already started.");
     const at = actorId === null ? Math.min(now, this.scheduledAt!) : now;
     this.startedAt = at;

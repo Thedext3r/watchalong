@@ -13,7 +13,7 @@ export interface ManagerOptions {
 }
 
 /** A started scheduled party stays around this long even if nobody is in it yet. */
-const STARTED_GRACE_MS = 2 * 3600_000;
+const STARTED_GRACE_MS = 24 * 3600_000;
 
 /**
  * In-memory room registry. Scheduled parties are also written to the store so they
