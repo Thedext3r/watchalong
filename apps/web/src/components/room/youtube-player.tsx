@@ -820,7 +820,7 @@ export function YouTubePlayer({
           {/* Bottom glass panel */}
           <div
             className={cn(
-              "glass-dark absolute inset-x-3 bottom-3 z-10 rounded-2xl px-3 text-white shadow-xl transition-[opacity,transform] duration-300 ease-apple sm:inset-x-5 sm:bottom-5 sm:px-4",
+              "glass-dark absolute inset-x-3 bottom-3 z-20 rounded-2xl px-3 text-white shadow-xl transition-[opacity,transform] duration-300 ease-apple sm:inset-x-5 sm:bottom-5 sm:px-4",
               // Live streams have no seek bar, so the panel is a single row.
               isLive ? "py-1.5" : "pt-2 pb-1.5",
               showControls ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0",
