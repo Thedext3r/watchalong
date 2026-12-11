@@ -110,11 +110,10 @@ function qualityScalesWithDensity(): boolean {
  * - Slow connections or Data Saver: 480p.
  */
 function layoutWidth(cssWidth: number, fullscreen: boolean, pref: QualityPref = "auto"): number {
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   if (pref !== "auto") {
-    const target = QUALITY_WIDTH[pref];
-    return qualityScalesWithDensity() ? Math.round(target / dpr) : target;
+    return QUALITY_WIDTH[pref];
   }
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
   const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   let cap: number = touch ? (fullscreen ? 1920 : 1280) : 3840;
@@ -580,11 +579,22 @@ export function YouTubePlayer({
         }
         if (pb.video) {
           lastSeekRef.current = Date.now();
-          const args = isLiveRef.current || pb.live
-            ? { videoId: pb.video.videoId }
-            : { videoId: pb.video.videoId, startSeconds: expectedPosition(pb, serverNow()) };
-          if (pb.playing) p.loadVideoById(args);
-          else p.cueVideoById(args);
+          const videoId = pb.video.videoId;
+          const shouldPlay = pb.playing;
+          // Let the iframe observe its new layout dimensions before reloading the stream.
+          setTimeout(() => {
+            const cur = playerRef.current;
+            if (!cur || !readyRef.current) return;
+            try {
+              const args = isLiveRef.current || pbRef.current.live
+                ? { videoId }
+                : { videoId, startSeconds: expectedPosition(pbRef.current, serverNow()) };
+              if (shouldPlay) cur.loadVideoById(args);
+              else cur.cueVideoById(args);
+            } catch {
+              /* ignore */
+            }
+          }, 80);
         }
       } catch {
         /* ignore */
