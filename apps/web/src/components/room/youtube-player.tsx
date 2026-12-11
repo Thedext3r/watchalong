@@ -3,6 +3,7 @@
 import { report } from "@/lib/report";
 import { expectedPosition, PLAYBACK_RATES, type PlaybackRate, type PlaybackState } from "@watchalong/shared";
 import {
+  Check,
   LoaderCircle,
   Lock,
   Captions,
@@ -18,6 +19,12 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -55,6 +62,28 @@ const SEEK_COOLDOWN_MS = 2000;
 const LIVE_BEHIND_MAX = 20;
 
 const VOLUME_KEY = "wa:volume";
+const QUALITY_KEY = "wa:quality";
+
+const QUALITY_OPTIONS = [
+  { id: "auto", label: "Auto" },
+  { id: "hd2160", label: "4K (2160p)" },
+  { id: "hd1440", label: "1440p" },
+  { id: "hd1080", label: "1080p" },
+  { id: "hd720", label: "720p" },
+  { id: "large", label: "480p" },
+  { id: "medium", label: "360p" },
+] as const;
+
+type QualityPref = (typeof QUALITY_OPTIONS)[number]["id"];
+
+const QUALITY_WIDTH: Record<Exclude<QualityPref, "auto">, number> = {
+  hd2160: 3840,
+  hd1440: 2560,
+  hd1080: 1920,
+  hd720: 1280,
+  large: 854,
+  medium: 640,
+};
 
 /** Player layout width: 4K, so YouTube always aims for its top quality (see the fit effect). */
 /** Layout widths that map to YouTube's quality steps: 480p, 720p, 1080p, 1440p, 4K. */
@@ -80,8 +109,12 @@ function qualityScalesWithDensity(): boolean {
  *   lag, heat up and crash (iPhones were getting 4K before this).
  * - Slow connections or Data Saver: 480p.
  */
-function layoutWidth(cssWidth: number, fullscreen: boolean): number {
+function layoutWidth(cssWidth: number, fullscreen: boolean, pref: QualityPref = "auto"): number {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  if (pref !== "auto") {
+    const target = QUALITY_WIDTH[pref];
+    return qualityScalesWithDensity() ? Math.round(target / dpr) : target;
+  }
   const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
   const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   let cap: number = touch ? (fullscreen ? 1920 : 1280) : 3840;
@@ -199,6 +232,13 @@ export function YouTubePlayer({
   const playbackRateRef = useRef<PlaybackRate>(playbackRate);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<string | null>(null);
+  const [preferredQuality, setPreferredQuality] = useState<QualityPref>(() => {
+    try {
+      const saved = localStorage.getItem(QUALITY_KEY);
+      if (saved && QUALITY_OPTIONS.some((o) => o.id === saved)) return saved as QualityPref;
+    } catch {}
+    return "auto";
+  });
   /** The player's layout box, scaled down to fit (see the ResizeObserver below). */
   const scaleRef = useRef<HTMLDivElement>(null);
   const [scrub, setScrub] = useState<number | null>(null);
@@ -335,7 +375,7 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      const L = layoutWidth(w, fs);
+      const L = layoutWidth(w, fs, preferredQuality);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
@@ -344,7 +384,7 @@ export function YouTubePlayer({
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [fs]);
+  }, [fs, preferredQuality]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -421,7 +461,12 @@ export function YouTubePlayer({
         if (playAttemptRef.current === null) playAttemptRef.current = Date.now();
       }
       // Browsers block autoplay with sound until the user interacts; fall back to muted.
-      if (playAttemptRef.current !== null && Date.now() - playAttemptRef.current > 1800 && state !== PS.PLAYING) {
+      if (
+        playAttemptRef.current !== null &&
+        Date.now() - playAttemptRef.current > 3000 &&
+        state !== PS.PLAYING &&
+        state !== PS.BUFFERING
+      ) {
         if (!p.isMuted()) {
           p.mute();
           setMuted(true);
@@ -480,6 +525,54 @@ export function YouTubePlayer({
     if (muted) p.mute();
     else p.unMute();
   }, [volume, muted, ready]);
+
+  // Auto-unmute on the user's first interaction anywhere on the page if autoplay was blocked muted.
+  useEffect(() => {
+    if (!blocked) return;
+    const unmuteOnInteract = () => {
+      const p = playerRef.current;
+      if (p && readyRef.current) {
+        try {
+          p.unMute();
+          p.setVolume(volume);
+        } catch {}
+      }
+      setMuted(false);
+      setBlocked(false);
+    };
+    window.addEventListener("pointerdown", unmuteOnInteract, { once: true, capture: true });
+    window.addEventListener("keydown", unmuteOnInteract, { once: true, capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", unmuteOnInteract, { capture: true });
+      window.removeEventListener("keydown", unmuteOnInteract, { capture: true });
+    };
+  }, [blocked, volume]);
+
+  const selectQuality = (q: QualityPref) => {
+    setPreferredQuality(q);
+    try {
+      localStorage.setItem(QUALITY_KEY, q);
+    } catch {}
+    const p = playerRef.current as
+      | (YT.Player & {
+          setPlaybackQuality?: (quality: string) => void;
+          setPlaybackQualityRange?: (min: string, max: string) => void;
+        })
+      | null;
+    if (p && readyRef.current) {
+      try {
+        if (q === "auto") {
+          p.setPlaybackQualityRange?.("small", "highres");
+          p.setPlaybackQuality?.("default");
+        } else {
+          p.setPlaybackQualityRange?.(q, q);
+          p.setPlaybackQuality?.(q);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  };
 
   // Fullscreen tracking
   useEffect(() => {
@@ -782,21 +875,34 @@ export function YouTubePlayer({
                 </div>
               )}
               <div className="ml-auto flex items-center">
-                {quality && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        aria-label={`Playing in ${quality}`}
+                {playback.video && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`Video quality ${quality ?? "Auto"}`}
+                        title="Select video quality"
                         className={cn(
-                          "mr-1.5 inline-flex h-5 cursor-default items-center rounded-[5px] px-1.5 text-[11px] leading-none font-semibold tabular-nums tracking-wide",
+                          "mr-1.5 inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11px] leading-none font-semibold tabular-nums tracking-wide transition-colors hover:opacity-90",
                           isHd(quality) ? "bg-white text-black" : "bg-white/20 text-white",
                         )}
                       >
-                        {quality}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>Plays in HD whenever your connection allows</TooltipContent>
-                  </Tooltip>
+                        {quality ?? "Auto"}
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" side="top" className="w-40">
+                      {QUALITY_OPTIONS.map((opt) => (
+                        <DropdownMenuItem
+                          key={opt.id}
+                          onSelect={() => selectQuality(opt.id)}
+                          className="flex items-center justify-between text-xs"
+                        >
+                          <span>{opt.label}</span>
+                          {preferredQuality === opt.id && <Check className="size-3.5 text-primary" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
                 {isHost && (
                   <Tooltip>
