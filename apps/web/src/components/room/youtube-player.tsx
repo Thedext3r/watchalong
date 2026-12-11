@@ -553,12 +553,22 @@ export function YouTubePlayer({
     try {
       localStorage.setItem(QUALITY_KEY, q);
     } catch {}
+    const box = containerRef.current;
+    const inner = scaleRef.current;
+    if (box && inner && box.clientWidth) {
+      const w = box.clientWidth;
+      const L = layoutWidth(w, fs, q);
+      inner.style.width = `${L}px`;
+      inner.style.height = `${(L * 9) / 16}px`;
+      inner.style.transform = `scale(${w / L})`;
+    }
     const p = playerRef.current as
       | (YT.Player & {
           setPlaybackQuality?: (quality: string) => void;
           setPlaybackQualityRange?: (min: string, max: string) => void;
         })
       | null;
+    const pb = pbRef.current;
     if (p && readyRef.current) {
       try {
         if (q === "auto") {
@@ -567,6 +577,14 @@ export function YouTubePlayer({
         } else {
           p.setPlaybackQualityRange?.(q, q);
           p.setPlaybackQuality?.(q);
+        }
+        if (pb.video) {
+          lastSeekRef.current = Date.now();
+          const args = isLiveRef.current || pb.live
+            ? { videoId: pb.video.videoId }
+            : { videoId: pb.video.videoId, startSeconds: expectedPosition(pb, serverNow()) };
+          if (pb.playing) p.loadVideoById(args);
+          else p.cueVideoById(args);
         }
       } catch {
         /* ignore */
@@ -875,19 +893,21 @@ export function YouTubePlayer({
                 </div>
               )}
               <div className="ml-auto flex items-center">
-                {playback.video && (
+                {playback.video && (() => {
+                  const activeQuality = preferredQuality === "auto" ? (quality ?? "Auto") : (QUALITY_LABEL[preferredQuality] ?? quality ?? "Auto");
+                  return (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        aria-label={`Video quality ${quality ?? "Auto"}`}
-                        title="Select video quality"
+                        aria-label={`Video quality ${activeQuality}`}
+                        title={quality ? `Selected: ${activeQuality} (playing ${quality})` : "Select video quality"}
                         className={cn(
                           "mr-1.5 inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11px] leading-none font-semibold tabular-nums tracking-wide transition-colors hover:opacity-90",
-                          isHd(quality) ? "bg-white text-black" : "bg-white/20 text-white",
+                          isHd(activeQuality) ? "bg-white text-black" : "bg-white/20 text-white",
                         )}
                       >
-                        {quality ?? "Auto"}
+                        {activeQuality}
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" side="top" className="w-40">
@@ -903,7 +923,8 @@ export function YouTubePlayer({
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                )}
+                  );
+                })()}
                 {isHost && (
                   <Tooltip>
                     <TooltipTrigger asChild>
