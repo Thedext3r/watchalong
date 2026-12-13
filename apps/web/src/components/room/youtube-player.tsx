@@ -1039,16 +1039,57 @@ export function YouTubePlayer({
       )}
     </div>
     {playback.video && ytControls && !fs && (
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-xs">
         <span className="text-label-secondary">Using YouTube&apos;s native controls &amp; gear menu</span>
-        <button
-          type="button"
-          onClick={() => setYtControls(false)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          <SlidersHorizontal className="size-3.5" />
-          Back to Syncd Controls
-        </button>
+        <div className="flex items-center gap-1.5">
+          {canControl && (
+            <>
+              <button
+                type="button"
+                onClick={() => seekTo(currentPos() - 5)}
+                aria-label="Back 5 seconds"
+                className="h-7 rounded-lg bg-fill/80 px-2 font-mono text-[11px] font-semibold tabular-nums text-foreground hover:bg-fill-strong"
+              >
+                -5s
+              </button>
+              <button
+                type="button"
+                onClick={() => seekTo(currentPos() + 5)}
+                aria-label="Forward 5 seconds"
+                className="h-7 rounded-lg bg-fill/80 px-2 font-mono text-[11px] font-semibold tabular-nums text-foreground hover:bg-fill-strong"
+              >
+                +5s
+              </button>
+            </>
+          )}
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
+                const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+                playbackRateRef.current = next;
+                lastSeekRef.current = Date.now();
+                try {
+                  playerRef.current?.setPlaybackRate?.(next);
+                } catch {}
+                onRate?.(next);
+              }}
+              aria-label={`Playback speed ${playbackRate}x`}
+              className="h-7 rounded-lg bg-fill/80 px-2 font-mono text-[11px] font-semibold tabular-nums text-foreground hover:bg-fill-strong"
+            >
+              {playbackRate}x
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setYtControls(false)}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            Back to Syncd Controls
+          </button>
+        </div>
       </div>
     )}
     </div>
