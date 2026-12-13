@@ -165,12 +165,15 @@ export function ChatPanel({
   const lastTypingSent = useRef(0);
 
   const all = [...messages, ...localNotes].sort((a, b) => a.ts - b.ts);
+  const latestId = all[all.length - 1]?.id ?? "";
+  const atBottomRef = useRef(atBottom);
+  atBottomRef.current = atBottom;
 
   // Stay pinned to the newest message unless the user scrolled up to read.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (el && atBottom) el.scrollTop = el.scrollHeight;
-  }, [all.length, typing.length, atBottom]);
+  }, [latestId, all.length, typing.length, atBottom]);
 
   useEffect(() => () => onTyping(false), [onTyping]);
 
@@ -196,7 +199,7 @@ export function ChatPanel({
 
   const onScroll = () => {
     const el = listRef.current;
-    if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
+    if (el && el.clientHeight > 0) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
   };
 
   const note = (t: string) =>
@@ -475,6 +478,10 @@ export function ChatPanel({
                           src={m.text}
                           alt="GIF"
                           loading="lazy"
+                          onLoad={() => {
+                            const el = listRef.current;
+                            if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+                          }}
                           className="max-h-44 w-auto max-w-full rounded-xl border border-border/50 object-cover"
                         />
                       </span>
@@ -583,7 +590,10 @@ export function ChatPanel({
         {!atBottom && (
           <button
             type="button"
-            onClick={() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" })}
+            onClick={() => {
+              setAtBottom(true);
+              listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+            }}
             className="glass absolute bottom-2 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover px-3 py-1.5 text-[12px] font-medium shadow-apple-lg ring-1 ring-black/5 dark:ring-white/10"
           >
             <ChevronDown className="size-3.5 text-link" /> New messages
