@@ -377,7 +377,7 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      const L = layoutWidth(w, fs, preferredQuality);
+      const L = ytControls ? w : layoutWidth(w, fs, preferredQuality);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
@@ -386,7 +386,7 @@ export function YouTubePlayer({
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [fs, preferredQuality]);
+  }, [fs, preferredQuality, ytControls]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -559,7 +559,7 @@ export function YouTubePlayer({
     const inner = scaleRef.current;
     if (box && inner && box.clientWidth) {
       const w = box.clientWidth;
-      const L = layoutWidth(w, fs, q);
+      const L = ytControls ? w : layoutWidth(w, fs, q);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
