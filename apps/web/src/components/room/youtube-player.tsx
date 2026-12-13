@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   SkipForward,
+  SlidersHorizontal,
   Tv,
   Volume1,
   Volume2,
@@ -23,6 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -252,6 +254,7 @@ export function YouTubePlayer({
     }
   });
   const [muted, setMuted] = useState(false);
+  const [ytControls, setYtControls] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const fs = onToggleFullscreen ? !!roomFullscreen : fullscreen;
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -297,8 +300,8 @@ export function YouTubePlayer({
         height: "100%",
         playerVars: {
           cc_load_policy: 0,
-          controls: 0,
-          disablekb: 1,
+          controls: ytControls ? 1 : 0,
+          disablekb: ytControls ? 0 : 1,
           fs: 0,
           iv_load_policy: 3,
           playsinline: 1,
@@ -360,7 +363,7 @@ export function YouTubePlayer({
       playerRef.current = null;
       if (mount) mount.innerHTML = "";
     };
-  }, []);
+  }, [ytControls]);
 
   /**
    * YouTube picks the stream quality partly from how big the player is laid out, and
@@ -374,7 +377,7 @@ export function YouTubePlayer({
     const fit = () => {
       const w = box.clientWidth;
       if (!w) return;
-      const L = layoutWidth(w, fs, preferredQuality);
+      const L = ytControls ? w : layoutWidth(w, fs, preferredQuality);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
@@ -383,7 +386,7 @@ export function YouTubePlayer({
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [fs, preferredQuality]);
+  }, [fs, preferredQuality, ytControls]);
 
   /** Bring the local player in line with the room state. */
   const reconcile = useCallback(() => {
@@ -556,7 +559,7 @@ export function YouTubePlayer({
     const inner = scaleRef.current;
     if (box && inner && box.clientWidth) {
       const w = box.clientWidth;
-      const L = layoutWidth(w, fs, q);
+      const L = ytControls ? w : layoutWidth(w, fs, q);
       inner.style.width = `${L}px`;
       inner.style.height = `${(L * 9) / 16}px`;
       inner.style.transform = `scale(${w / L})`;
@@ -686,6 +689,7 @@ export function YouTubePlayer({
     "grid place-items-center rounded-full text-white transition-[background-color,transform] duration-200 ease-apple hover:bg-white/15 active:scale-90 disabled:opacity-40 disabled:pointer-events-none";
 
   return (
+    <div className="w-full space-y-2">
     <div
       ref={containerRef}
       tabIndex={0}
@@ -708,13 +712,25 @@ export function YouTubePlayer({
         those states so only our controls show.
       */}
       {playback.video &&
+        !ytControls &&
         !error &&
         ((!playback.playing && (ytState === PS.PAUSED || ytState === PS.CUED)) || ytState === PS.ENDED) && (
         <div className="animate-in fade-in-0 pointer-events-none absolute inset-0 bg-black/45 backdrop-blur-2xl duration-300 pointer-coarse:bg-black/60 pointer-coarse:backdrop-blur-none" aria-hidden />
       )}
 
       {/* Click shield: keeps clicks out of the iframe so every action goes through room sync. */}
-      <div className="absolute inset-0" onClick={togglePlay} onDoubleClick={toggleFullscreen} aria-hidden />
+      {!ytControls && <div className="absolute inset-0" onClick={togglePlay} onDoubleClick={toggleFullscreen} aria-hidden />}
+
+      {playback.video && ytControls && fs && (
+        <button
+          type="button"
+          onClick={() => setYtControls(false)}
+          className="glass-dark absolute top-3 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 active:scale-95"
+        >
+          <SlidersHorizontal className="size-3.5" />
+          Back to Syncd Controls
+        </button>
+      )}
 
       {!playback.video && (
         <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_top,#2c2c2e,#000_70%)] p-6 text-center">
@@ -764,7 +780,7 @@ export function YouTubePlayer({
         </button>
       )}
 
-      {playback.video && (
+      {playback.video && !ytControls && (
         <>
           {/* Center transport, Apple TV style */}
           <div
@@ -903,7 +919,7 @@ export function YouTubePlayer({
                 </div>
               )}
               <div className="ml-auto flex items-center">
-                {playback.video && (() => {
+                {playback.video && !ytControls && (() => {
                   const activeQuality = preferredQuality === "auto" ? (quality ?? "Auto") : (QUALITY_LABEL[preferredQuality] ?? quality ?? "Auto");
                   return (
                   <DropdownMenu>
@@ -920,7 +936,7 @@ export function YouTubePlayer({
                         {activeQuality}
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" side="top" className="w-40">
+                    <DropdownMenuContent align="end" side="top" className="w-48">
                       {QUALITY_OPTIONS.map((opt) => (
                         <DropdownMenuItem
                           key={opt.id}
@@ -931,6 +947,11 @@ export function YouTubePlayer({
                           {preferredQuality === opt.id && <Check className="size-3.5 text-primary" />}
                         </DropdownMenuItem>
                       ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => setYtControls(true)} className="gap-2 text-xs">
+                        <SlidersHorizontal className="size-3.5" />
+                        <span>YouTube Gear Menu</span>
+                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                   );
@@ -1016,6 +1037,20 @@ export function YouTubePlayer({
           </div>
         </>
       )}
+    </div>
+    {playback.video && ytControls && !fs && (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/80 px-3 py-2 text-xs">
+        <span className="text-label-secondary">Using YouTube&apos;s native controls &amp; gear menu</span>
+        <button
+          type="button"
+          onClick={() => setYtControls(false)}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        >
+          <SlidersHorizontal className="size-3.5" />
+          Back to Syncd Controls
+        </button>
+      </div>
+    )}
     </div>
   );
 }

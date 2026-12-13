@@ -1,7 +1,7 @@
 "use client";
 
 import { LIMITS, canControl as canControlFn, canModerateChat, isStaff as isStaffFn, type RoomSummary } from "@watchalong/shared";
-import { Ban, ChevronLeft, Dices, Flag, Hand, Ellipsis, Headphones, LogOut, Maximize, MessageSquare, MessageSquareOff, Monitor, Moon, Settings, SkipForward, Sun, UserPlus, WifiOff, X } from "lucide-react";
+import { Ban, ChevronLeft, Dices, Flag, Hand, Ellipsis, Headphones, LogOut, Maximize, MessageSquare, MessageSquareOff, Monitor, Moon, PanelRightClose, PanelRightOpen, Settings, SkipForward, Sun, UserPlus, WifiOff, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -70,6 +70,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [theater, setTheater] = useState(false);
   const voice = useVoice({
     getSocket: room.getSocket,
     selfId: room.state?.selfId ?? null,
@@ -171,7 +172,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   const canControl = canControlFn(self.role, s.settings.controls);
   const staff = isStaffFn(self.role);
   const online = s.members.filter((m) => m.online);
-  const unread = tab === "chat" ? 0 : Math.max(0, chatCount - seenMessages);
+  const unread = tab === "chat" && !theater ? 0 : Math.max(0, chatCount - seenMessages);
   const { actions } = room;
 
   const leave = () => {
@@ -271,6 +272,21 @@ export function RoomView({ roomId }: { roomId: string }) {
               </span>
             )}
           </button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="hidden lg:inline-flex"
+            onClick={() => setTheater((t) => !t)}
+            title={theater ? "Show sidebar" : "Theater mode (wider player)"}
+          >
+            {theater ? <PanelRightOpen /> : <PanelRightClose />}
+            <span>{theater ? "Show Chat" : "Theater"}</span>
+            {theater && unread > 0 && (
+              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">
+                {Math.min(99, unread)}
+              </span>
+            )}
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => setReportOpen(true)}>
             <Flag /> <span className="hidden sm:inline">Report</span>
           </Button>
@@ -329,7 +345,12 @@ export function RoomView({ roomId }: { roomId: string }) {
         {/* Narrow windows (phones, split screen) stack the player over the chat. Cap the
             player side so the chat and its message box always stay on screen. */}
         <main className="scrollbar-thin flex shrink-0 flex-col max-lg:max-h-[calc((100dvh-3.5rem)*0.6)] max-lg:overflow-y-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[min(100%,calc((100dvh-9rem)*16/9))] flex-col gap-2 sm:gap-5 sm:p-5 lg:p-6">
+          <div
+            className={cn(
+              "mx-auto flex w-full flex-col gap-2 sm:gap-5 sm:p-5 lg:p-6",
+              theater ? "max-w-[min(100%,calc((100dvh-6rem)*16/9))]" : "max-w-[min(100%,calc((100dvh-9rem)*16/9))]",
+            )}
+          >
             {/* Watch mode: this stage fills the screen with the video and the chat together. */}
             <div ref={watchStageRef} className={cn(watchActive && "fixed inset-0 z-50 flex bg-black portrait:flex-col")}>
             <div className={cn(watchActive && "relative grid min-h-0 min-w-0 flex-1 place-items-center [container-type:size]")}>
@@ -433,7 +454,12 @@ export function RoomView({ roomId }: { roomId: string }) {
         </main>
 
         {/* Sidebar */}
-        <aside className="flex min-h-0 flex-1 flex-col max-lg:min-h-[calc((100dvh-3.5rem)*0.4)] max-lg:overflow-y-auto border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]">
+        <aside
+          className={cn(
+            "flex min-h-0 flex-1 flex-col max-lg:min-h-[calc((100dvh-3.5rem)*0.4)] max-lg:overflow-y-auto border-t border-separator/60 bg-card/60 lg:min-h-0 lg:w-[360px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[380px]",
+            theater && "lg:hidden",
+          )}
+        >
           <div className="grid gap-2.5 px-3 pt-3 pb-2 max-lg:gap-2 max-lg:pt-2">
             <div className={cn(!voice.joined && "max-lg:hidden")}>
               <VoicePanel voice={voice} members={s.members} voiceMode={s.settings.voice} />
