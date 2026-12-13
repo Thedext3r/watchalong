@@ -550,6 +550,18 @@ export function YouTubePlayer({
     };
   }, [blocked, volume]);
 
+  const applyRate = (next: PlaybackRate) => {
+    if (next === playbackRateRef.current) return;
+    playbackRateRef.current = next;
+    lastSeekRef.current = Date.now();
+    try {
+      playerRef.current?.setPlaybackRate?.(next);
+    } catch {
+      /* ignore */
+    }
+    onRate?.(next);
+  };
+
   const selectQuality = (q: QualityPref) => {
     setPreferredQuality(q);
     try {
@@ -957,30 +969,35 @@ export function YouTubePlayer({
                   );
                 })()}
                 {isHost && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
-                          const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-                          playbackRateRef.current = next;
-                          lastSeekRef.current = Date.now();
-                          try {
-                            playerRef.current?.setPlaybackRate?.(next);
-                          } catch {
-                            /* ignore */
-                          }
-                          onRate?.(next);
-                        }}
-                        aria-label={`Playback speed ${playbackRate}x`}
-                        className={cn(glassBtn, "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums")}
-                      >
-                        {playbackRate}x
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
-                  </Tooltip>
+                  <div className="group/speed flex items-center">
+                    <Slider
+                      aria-label="Playback speed"
+                      value={[Math.max(0, PLAYBACK_RATES.indexOf(playbackRate))]}
+                      max={PLAYBACK_RATES.length - 1}
+                      step={1}
+                      onValueChange={([idx]) => {
+                        const next = PLAYBACK_RATES[idx];
+                        if (next !== undefined) applyRate(next);
+                      }}
+                      className="w-0 opacity-0 transition-all duration-300 ease-apple group-focus-within/speed:mx-2 group-focus-within/speed:w-20 group-focus-within/speed:opacity-100 group-hover/speed:mx-2 group-hover/speed:w-20 group-hover/speed:opacity-100 [&_[data-slot=slider-range]]:bg-white [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:bg-white [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-track]]:bg-white/25"
+                    />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
+                            applyRate(PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length]);
+                          }}
+                          aria-label={`Playback speed ${playbackRate}x`}
+                          className={cn(glassBtn, "h-8 min-w-10 px-2 font-mono text-xs font-semibold tabular-nums")}
+                        >
+                          {playbackRate}x
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Playback speed ({playbackRate}x)</TooltipContent>
+                    </Tooltip>
+                  </div>
                 )}
                 {!isHost && playbackRate !== 1 && (
                   <span className="mr-1 inline-flex h-5 items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
@@ -1063,23 +1080,22 @@ export function YouTubePlayer({
             </>
           )}
           {isHost && (
-            <button
-              type="button"
-              onClick={() => {
-                const idx = PLAYBACK_RATES.indexOf(playbackRateRef.current);
-                const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-                playbackRateRef.current = next;
-                lastSeekRef.current = Date.now();
-                try {
-                  playerRef.current?.setPlaybackRate?.(next);
-                } catch {}
-                onRate?.(next);
-              }}
-              aria-label={`Playback speed ${playbackRate}x`}
-              className="h-7 rounded-lg bg-fill/80 px-2 font-mono text-[11px] font-semibold tabular-nums text-foreground hover:bg-fill-strong"
-            >
-              {playbackRate}x
-            </button>
+            <div className="flex items-center gap-2 rounded-lg bg-fill/80 px-2.5 py-1">
+              <Slider
+                aria-label="Playback speed"
+                value={[Math.max(0, PLAYBACK_RATES.indexOf(playbackRate))]}
+                max={PLAYBACK_RATES.length - 1}
+                step={1}
+                onValueChange={([idx]) => {
+                  const next = PLAYBACK_RATES[idx];
+                  if (next !== undefined) applyRate(next);
+                }}
+                className="w-20"
+              />
+              <span className="min-w-9 text-right font-mono text-[11px] font-semibold tabular-nums text-foreground">
+                {playbackRate}x
+              </span>
+            </div>
           )}
           <button
             type="button"
